@@ -647,7 +647,49 @@ int Port_QuickSave_HasSnapshot(void) {
 /* Auto-save — call once per frame from VBlankIntrWait. Saves to the
  * next slot in the auto-save ring if enabled and the configured
  * interval has elapsed since the last auto-save. */
+/* Autosave to the real save file (opt-in, "autosave_to_file"). The ring above
+ * holds save-states, which only come back through the port menu; this writes
+ * the slot the player picked at file select, so reopening the app and choosing
+ * that file continues from the last room entered, as a manual save does. */
+extern u32 WriteSaveFile(u32 index, SaveFile* saveFile); /* src/save.c */
+extern bool32 Port_CanSaveToFile(void);
+static int sFileSavePending = 0;
+
+static void TryAutoSaveToFile(void) {
+    if (!sFileSavePending || !Port_CanSaveToFile())
+        return; /* stays pending until the game itself would allow a save */
+    sFileSavePending = 0;
+    if (gSaveHeader->saveFileId >= NUM_SAVE_SLOTS)
+        return;
+    if (WriteSaveFile(gSaveHeader->saveFileId, &gSave) != 1)
+        fprintf(stderr, "[autosave] writing save file %u failed\n", gSaveHeader->saveFileId);
+}
+
+static void RequestAutoSaveToFile(void) {
+    sFileSavePending = Port_Config_GetAutosaveToFile() && !Port_Config_GetConsoleParity();
+}
+
+/* The ring cursor used to restart at the first slot on every launch, so the
+ * new session overwrote whichever autosave happened to be there. Continue
+ * after the newest one on disk instead. */
+static void SeedAutoCursor(void) {
+    static int sSeeded = 0;
+    u64 newest = 0;
+    if (sSeeded)
+        return;
+    sSeeded = 1;
+    for (int i = 0; i < NUM_AUTO_SLOTS; i++) {
+        const u64 ts = Port_QuickSave_SlotTimestamp(AUTO_SLOT_BASE + i);
+        if (ts > newest) {
+            newest = ts;
+            sAutoNextSlot = AUTO_SLOT_BASE + (i + 1) % NUM_AUTO_SLOTS;
+        }
+    }
+}
+
 static void TakeAutoSnapshot(const char* reason) {
+    SeedAutoCursor();
+    RequestAutoSaveToFile();
     const int slot = sAutoNextSlot;
     sAutoNextSlot++;
     if (sAutoNextSlot >= AUTO_SLOT_BASE + NUM_AUTO_SLOTS) {
@@ -662,6 +704,18 @@ void Port_QuickSave_AutoTick(void) {
     if (QuickSaveReplayTestTick() || !sAutoEnabled)
         return;
     const u64 now = SDL_GetTicks();
+
+    /* Only gameplay is worth keeping. Without this the interval kept firing on
+     * the title and file-select screens, and after a relaunch it replaced all
+     * three autosaves with pictures of the title screen (issue #20). */
+    if (gMain.task != TASK_GAME) {
+        sAutoLastSaveTicksMs = now;
+        sLastSeenArea = 0xFF;
+        sLastSeenRoom = 0xFF;
+        sFileSavePending = 0;
+        return;
+    }
+    TryAutoSaveToFile();
 
     /* Area-change trigger. gRoomControls is the engine's source-of-
      * truth for the current area/room; we just compare against the
@@ -694,6 +748,16 @@ void Port_QuickSave_AutoTick(void) {
         return;
     sAutoLastSaveTicksMs = now;
     TakeAutoSnapshot("interval");
+}
+
+/* The app is leaving the foreground and Android may kill it without another
+ * word. Called from the event pump on the game thread, between ticks. */
+void Port_QuickSave_OnBackground(void) {
+    if (!sAutoEnabled || gMain.task != TASK_GAME)
+        return;
+    sAutoLastSaveTicksMs = SDL_GetTicks();
+    TakeAutoSnapshot("background");
+    TryAutoSaveToFile();
 }
 
 int Port_QuickSave_AutoOnAreaChangeEnabled(void) {

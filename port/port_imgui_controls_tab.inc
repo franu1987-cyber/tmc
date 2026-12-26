@@ -75,6 +75,49 @@ static void DrawRibbonControlsTab(void) {
         }
         ImGui::TextDisabled("Save-states (F1-F6) are disabled in Console-Parity mode.");
     }
+    if (ImGui::CollapsingHeader("In-game menu", ImGuiTreeNodeFlags_DefaultOpen)) {
+        bool pause = Port_Config_GamePauseMenuEnabled();
+        if (ImGui::Checkbox("Start opens the pause menu", &pause)) {
+            Port_Config_SetGamePauseMenuEnabled(pause);
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(off = Start does nothing during play)");
+        ImGui::TextDisabled("The panel's own map, quest and item tabs keep working either way.");
+    }
+
+    /* Analog stick (issue #9). These lived only on the Reborn tab, so a
+     * player bothered by stick drift had no reason to find them — this is
+     * where anyone looks for stick behaviour. Same settings, one home. */
+    if (ImGui::CollapsingHeader("Analog stick", ImGuiTreeNodeFlags_DefaultOpen)) {
+        bool on = Port_Reborn_IsEnabled(REBORN_FEAT_ANALOG_360_MOVEMENT);
+        if (ImGui::Checkbox("360\u00b0 analog movement", &on)) {
+            Port_Reborn_SetEnabled(REBORN_FEAT_ANALOG_360_MOVEMENT, on);
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(off = stock 8-direction D-pad feel)");
+
+        if (on) {
+            ImGui::Indent(20.0f);
+
+            float dz = Port_Config_GetAnalogDeadzone();
+            ImGui::SetNextItemWidth(180.0f);
+            if (ImGui::SliderFloat("Deadzone", &dz, 0.0f, 0.95f, "%.2f")) {
+                Port_Config_SetAnalogDeadzone(dz);
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("(how far to push before Link moves)");
+
+            float snap = Port_Config_GetAnalogCardinalSnap();
+            ImGui::SetNextItemWidth(180.0f);
+            if (ImGui::SliderFloat("Walk-straight window", &snap, 0.0f, 22.5f, "%.1f\u00b0")) {
+                Port_Config_SetAnalogCardinalSnap(snap);
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("(pull near-straight angles onto up/down/left/right)");
+
+            ImGui::Unindent(20.0f);
+        }
+    }
 #ifdef __ANDROID__
     if (ImGui::CollapsingHeader("Touch controls", ImGuiTreeNodeFlags_DefaultOpen)) {
         {

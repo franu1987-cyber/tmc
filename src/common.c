@@ -447,6 +447,38 @@ void LoadPaletteGroup(u32 group) {
     }
 }
 
+#ifdef PC_PORT
+/* Second-screen HUD (port_second_screen_render.c) needs stable, ROM-level
+ * icon colors independent of whatever's currently sitting in the live,
+ * shared gPaletteBuffer — pause-menu screens reload/repurpose those banks
+ * constantly for different UI contexts, so "read gPaletteBuffer bank N"
+ * would show whatever the *main* screen last put there, not reliably item
+ * icon colors. Mirrors LoadPaletteGroup's single-entry resolution above but
+ * returns a raw pointer instead of DMA'ing into gPaletteBuffer — placed
+ * here (not in port/) because gPaletteGroups/PaletteGroup are file-private
+ * to this translation unit. Only resolves the first chained entry; that's
+ * sufficient for a single 16-color icon palette (icon graphics don't use
+ * multi-group chaining). */
+const u8* Port_GetRawPaletteGroupData(u32 group, u32* outNumColors) {
+    const PaletteGroup* paletteGroup = gPaletteGroups[group];
+    if (paletteGroup == NULL) {
+        if (outNumColors) {
+            *outNumColors = 0;
+        }
+        return NULL;
+    }
+    u32 pg = ROM_U32(*(const u32*)paletteGroup);
+    u32 numPalettes = (pg >> 24) & 0xF;
+    if (numPalettes == 0) {
+        numPalettes = 16;
+    }
+    if (outNumColors) {
+        *outNumColors = numPalettes * 16;
+    }
+    return &gGlobalGfxAndPalettes[(pg & 0xFFFF) * 32];
+}
+#endif
+
 void LoadPalettes(const u8* src, s32 destPaletteNum, s32 numPalettes) {
     u16* dest;
     u32 size = numPalettes * 32;
@@ -2380,3 +2412,244 @@ u32 GetRandomSharedFusion(u8* fuserData) {
     }
     return KINSTONE_JUST_FUSED;
 }
+
+#ifdef PC_PORT
+/* Second-screen raw-data accessors (port/port_second_screen_dungeonmap.c).
+ * Same rationale as Port_GetRawPaletteGroupData next to LoadPaletteGroup
+ * above — the ROM tables and their entry types (gPaletteGroups/PaletteGroup,
+ * gGfxGroups/GfxItem, the room-header helper) are file-private here, so the
+ * raw readers live in this translation unit too. Appended at the end of the
+ * file, and kept append-only, so hand-merging against upstream stays a
+ * non-event. */
+
+/* Raw RGB555 colors LoadPaletteGroup would put in destination palette bank
+ * `destPaletteNum` (0-15 BG, 16-31 OBJ) for `group`, straight from ROM and
+ * independent of the live gPaletteBuffer. Walks the whole chained group —
+ * Port_GetRawPaletteGroupData above resolves only the first entry, which
+ * isn't enough for pause-menu groups whose interesting banks sit in later
+ * chain links (e.g. group 184's dungeon-map bank 12). Later entries win on
+ * overlap, matching load order. Returns NULL when no entry covers the bank;
+ * outNumColors is the 16 colors of that one bank. */
+const u8* Port_GetRawPaletteGroupBankData(u32 group, u32 destPaletteNum, u32* outNumColors) {
+    const PaletteGroup* paletteGroup;
+    const u8* found = NULL;
+    u32 guard;
+
+    if (outNumColors != NULL) {
+        *outNumColors = 0;
+    }
+    if (group >= 208) { /* PALETTE_GROUPS_COUNT_MAX (port_rom.c) */
+        return NULL;
+    }
+    paletteGroup = gPaletteGroups[group];
+    if (paletteGroup == NULL) {
+        return NULL;
+    }
+    for (guard = 0; guard < 64; guard++) {
+        u32 pg = ROM_U32(*(const u32*)paletteGroup);
+        u32 dest = (pg >> 16) & 0xFF;
+        u32 numPalettes = (pg >> 24) & 0xF;
+        if (numPalettes == 0) {
+            numPalettes = 16;
+        }
+        if (destPaletteNum >= dest && destPaletteNum < dest + numPalettes) {
+            found = &gGlobalGfxAndPalettes[((pg & 0xFFFF) + (destPaletteNum - dest)) * 32];
+        }
+        if (((pg >> 24) & 0x80) == 0) {
+            break;
+        }
+        paletteGroup++;
+    }
+    if (found != NULL && outNumColors != NULL) {
+        *outNumColors = 16;
+    }
+    return found;
+}
+
+/* Raw bytes gfx group `group` would DMA to VRAM address `vramAddr`
+ * (LoadGfxGroup's uncompressed path), provided [vramAddr, vramAddr+numBytes)
+ * sits fully inside one entry. Only unconditional entries (ctrl 0x7) count —
+ * the language-gated variants would need gSaveHeader, i.e. live save state,
+ * which these accessors deliberately never read — and LZ77 entries (negative
+ * size) are skipped to keep this a pure pointer lookup. Later entries win on
+ * overlap, matching load order. */
+const u8* Port_GetRawGfxSpanForVram(u32 group, u32 vramAddr, u32 numBytes) {
+    const GfxItem* gfxItem;
+    const u8* found = NULL;
+    u32 guard;
+
+    if (group >= 133) { /* GFX_GROUPS_COUNT_MAX (port_rom.c) */
+        return NULL;
+    }
+    gfxItem = gGfxGroups[group];
+    if (gfxItem == NULL) {
+        return NULL;
+    }
+    for (guard = 0; guard < 64; guard++) {
+        u32 gi = ROM_U32(gfxItem->unk0.raw);
+        u32 ctrl = (gi >> 24) & 0xF;
+        u32 dest = ROM_U32(gfxItem->dest);
+        s32 size = (s32)ROM_U32(gfxItem->unk8);
+        if (ctrl == 0xD) { /* hard list end, as in LoadGfxGroup */
+            break;
+        }
+        if (ctrl == 0x7 && size > 0 && dest <= vramAddr && vramAddr + numBytes <= dest + (u32)size) {
+            found = &gGlobalGfxAndPalettes[(gi & 0xFFFFFF) + (vramAddr - dest)];
+        }
+        if (((gi >> 24) & 0x80) == 0) {
+            break;
+        }
+        gfxItem++;
+    }
+    return found;
+}
+
+/* Room header (map placement + size) for (area, room), bounds- and
+ * ROM-pointer-checked. Common_GetAreaRoomHeaderSafe is static — this is its
+ * exported face for the port layer. */
+const RoomHeader* Port_GetRoomHeaderSafe(u32 area, u32 room) {
+    return Common_GetAreaRoomHeaderSafe(area, room);
+}
+
+/* Second-screen theme accessors (port_second_screen_theme.c) — like
+ * Port_GetRawPaletteGroupData above, these live here because
+ * gPaletteGroups/PaletteGroup and gGfxGroups/GfxItem are file-private to
+ * this translation unit. Read-only walks over ROM-const tables; no live
+ * engine state is touched, so they are safe from the second-screen render
+ * thread once the ROM tables are resolved (NULL before that). */
+
+/* Raw RGB555 colors of one entry of a palette group's chain (entry 0 is
+ * what Port_GetRawPaletteGroupData returns). Needed because pause-menu
+ * palette groups chain several entries at different dest banks (e.g. group
+ * 182: BG chrome banks first, OBJ icon banks second). Returns NULL and
+ * zeroes the outputs when the group/entry doesn't exist. */
+const u8* Port_GetRawPaletteGroupEntryData(u32 group, u32 entryIdx, u32* outNumColors, u32* outDestPaletteNum) {
+    const PaletteGroup* paletteGroup = gPaletteGroups[group];
+    if (outNumColors) {
+        *outNumColors = 0;
+    }
+    if (outDestPaletteNum) {
+        *outDestPaletteNum = 0;
+    }
+    if (paletteGroup == NULL) {
+        return NULL;
+    }
+    while (1) {
+        u32 pg = ROM_U32(*(const u32*)paletteGroup);
+        u32 numPalettes = (pg >> 24) & 0xF;
+        if (numPalettes == 0) {
+            numPalettes = 16;
+        }
+        if (entryIdx == 0) {
+            if (outNumColors) {
+                *outNumColors = numPalettes * 16;
+            }
+            if (outDestPaletteNum) {
+                *outDestPaletteNum = (pg >> 16) & 0xFF;
+            }
+            return &gGlobalGfxAndPalettes[(pg & 0xFFFF) * 32];
+        }
+        if (((pg >> 24) & 0x80) == 0) {
+            return NULL; /* chain ended before entryIdx */
+        }
+        paletteGroup++;
+        entryIdx--;
+    }
+}
+
+/* Resolves a GBA VRAM address to the ROM bytes a gfx group would load
+ * there, without loading anything: walks gGfxGroups[group] like
+ * LoadGfxGroup and returns a pointer into gGlobalGfxAndPalettes for the
+ * first uncompressed entry whose dest span covers vramAddr (outAvail =
+ * bytes remaining in that span). Language-conditional entries are treated
+ * as matching regardless of language — the chrome/HUD tile entries the
+ * second screen needs are all unconditional (ctrl 7), and skipping the
+ * gSaveHeader read keeps this ROM-const for the render thread. Returns
+ * NULL for compressed entries and unresolved groups. */
+const u8* Port_ResolveGfxGroupVram(u32 group, u32 vramAddr, u32* outAvail) {
+    const GfxItem* gfxItem;
+    if (outAvail) {
+        *outAvail = 0;
+    }
+    if (group >= 133) {
+        return NULL;
+    }
+    gfxItem = gGfxGroups[group];
+    if (gfxItem == NULL || gGlobalGfxAndPalettes == NULL) {
+        return NULL;
+    }
+    while (1) {
+        u32 gi = ROM_U32(gfxItem->unk0.raw);
+        u32 ctrl = (gi >> 24) & 0xF;
+        u32 terminator = (gi >> 24) & 0x80;
+        if (ctrl == 0xD) {
+            return NULL;
+        }
+        {
+            u32 dest = ROM_U32(gfxItem->dest);
+            s32 size = (s32)ROM_U32(gfxItem->unk8);
+            if (size > 0 && vramAddr >= dest && vramAddr < dest + (u32)size) {
+                if (outAvail) {
+                    *outAvail = dest + (u32)size - vramAddr;
+                }
+                return &gGlobalGfxAndPalettes[(gi & 0xFFFFFF) + (vramAddr - dest)];
+            }
+        }
+        gfxItem++;
+        if (!terminator) {
+            break;
+        }
+    }
+    return NULL;
+}
+
+/* A kinstone piece is 0x80 words of 4bpp tiles (16 tiles, a 32x32 block),
+ * which is the fixed size sub_080A4418 DMAs. */
+#define KINSTONE_PIECE_BYTES (0x80u * sizeof(u32))
+#define KINSTONE_PIECE_GFX_COUNT ARRAY_COUNT(gUnk_080CA06C)
+
+/* One kinstone piece's OBJ tiles, decoded into the caller's buffer.
+ *
+ * The kinstone menus don't load these with a gfx group — sub_080A4418
+ * (src/menu/kinstoneMenu.c) streams the block named by
+ * gKinstoneWorldEvents[id].gfxOffsetPiece straight into an OBJ VRAM slot it
+ * picked at runtime, so there is no group to resolve and the tiles have to
+ * be produced the same way here. gUnk_080CA06C's entries are offsets into
+ * gGlobalGfxAndPalettes with the top bit meaning LZ77-compressed, exactly as
+ * that function reads them; a whole piece is 0x80 words either way.
+ *
+ * Returns the bytes written (KINSTONE_PIECE_BYTES on success, 0 when the
+ * offset is out of range, the ROM tables aren't resolved yet, or the buffer
+ * is too small). ROM-const reads only, so the second-screen render thread
+ * may call it once the ROM is up. */
+u32 Port_GetKinstonePieceTiles(u32 gfxOffset, u8* out, u32 outBytes) {
+    const u32* table = gUnk_080CA06C;
+    u32 entry, compressed;
+    extern const u32 gUnk_080CA06C_eu[];
+
+    if (out == NULL || outBytes < KINSTONE_PIECE_BYTES || gGlobalGfxAndPalettes == NULL) {
+        return 0;
+    }
+    if (REGION_IS_EU) {
+        table = gUnk_080CA06C_eu;
+    }
+    if (table == NULL || gfxOffset >= KINSTONE_PIECE_GFX_COUNT) {
+        return 0;
+    }
+    entry = ROM_U32(table[gfxOffset]);
+    compressed = entry & 0x80000000u;
+    if (compressed) {
+        /* LZ77UnCompVram writes 16 bits at a time and would run past the end
+         * on a malformed header, so the size is checked before unpacking. */
+        const u8* src = &gGlobalGfxAndPalettes[entry & ~0x80000000u];
+        u32 unpacked = (ROM_U32(*(const u32*)src) >> 8) & 0xFFFFFFu;
+        if (unpacked == 0 || unpacked > outBytes) {
+            return 0;
+        }
+        LZ77UnCompVram((void*)src, out);
+        return unpacked;
+    }
+    MemCopy((void*)&gGlobalGfxAndPalettes[entry], out, KINSTONE_PIECE_BYTES);
+    return KINSTONE_PIECE_BYTES;
+}
+#endif

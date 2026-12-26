@@ -110,7 +110,17 @@ option_end()
 
 -- Build directories
 local build_dir = "build/$(plat)"
-local tools_bin = "tools/bin"
+-- Host build utilities (asset_processor, gbagfx, preproc, ...). They exist to
+-- be RUN on the machine doing the build, so `tools/bin` must keep host
+-- binaries. A cross build (`-p android`) compiles every target for the target
+-- ABI, and with a shared targetdir it used to overwrite tools/bin/* with
+-- aarch64-Android executables — after which `xmake extract_assets` (and any
+-- other host tool invocation) died with "cannot execute binary file". Park the
+-- cross-built copies somewhere harmless so the host set survives. See #3: this
+-- is what made the EU asset-extraction step impossible to run from an Android
+-- configuration.
+local tools_bin = is_plat("android") and ("build/android/tools/" .. (get_config("arch") or "arm64-v8a"))
+                  or "tools/bin"
 
 -- True when the active target arch is x86-64. ARM (arm64/aarch64) ports
 -- skip x86-only codegen flags (-mavx2, -mno-ms-bitfields) and the GCC-only
@@ -572,9 +582,58 @@ target("tmc_pc")
 
     -- The software GBA PPU is now vendored first-party under port/ppu/ (see
     -- port/ppu/README.md); there is no longer a ViruaPPU submodule to patch at
-    -- build time. This before_build only regenerates the embedded sounds blob
-    -- and logs the AVX2 decision.
+    -- build time. This before_build makes sure the region's blob-offset headers
+    -- exist, regenerates the embedded sounds blob, and logs the AVX2 decision.
     before_build(function (target)
+        -- ---- Per-region blob-offset headers (issue #3) ----
+        -- src/common.c, src/data/objPalettes.c and friends #include
+        -- "assets/map_offsets.h" / "assets/gfx_offsets.h", resolved through
+        -- add_includedirs("build/<game_version>"). Only the USA pair is
+        -- committed (see .gitignore), and they are NOT interchangeable: every
+        -- offset past the first ~30 differs between USA and EU. So building
+        -- --game_version=EU (or JP) on a fresh checkout used to die with a bare
+        --     fatal error: 'assets/map_offsets.h' file not found
+        -- with no hint that an extraction step was missing. Generate them here
+        -- when we can, and otherwise say exactly what to run.
+        do
+            local ver = get_config("game_version") or "USA"
+            local dir = path.join(os.projectdir(), "build", ver, "assets")
+            if not os.isfile(path.join(dir, "map_offsets.h")) or not os.isfile(path.join(dir, "gfx_offsets.h")) then
+                local baseroms = {
+                    USA = "baserom.gba", EU = "baserom_eu.gba", JP = "baserom_jp.gba",
+                    DEMO_USA = "baserom_demo.gba", DEMO_JP = "baserom_demo_jp.gba",
+                }
+                local rom = baseroms[ver] or "baserom.gba"
+                local proc = path.join(os.projectdir(), "tools", "bin", "asset_processor")
+                if is_host("windows") then proc = proc .. ".exe" end
+                local hint = "Generate them on the HOST (they cannot be produced from a cross build):\n"
+                    .. "    xmake f -P . -y -p " .. (is_host("windows") and "windows" or (is_host("macosx") and "macosx" or "linux")) .. "\n"
+                    .. "    xmake build -P . -y asset_processor\n"
+                    .. "    " .. proc .. " extract " .. ver .. " build/" .. ver .. "/assets\n"
+                    .. "then re-run your original configure + build."
+                if not os.isfile(path.join(os.projectdir(), rom)) then
+                    raise("build/" .. ver .. "/assets/{map,gfx}_offsets.h are missing and " .. rom
+                          .. " is not in the project root, so they cannot be generated.\n"
+                          .. "A " .. ver .. " build needs a " .. ver .. " ROM named " .. rom .. ".\n" .. hint)
+                end
+                local generated = os.isfile(proc) and try {
+                    function ()
+                        os.mkdir(dir)
+                        -- Cross-built (e.g. aarch64-Android) copies of the tool
+                        -- live elsewhere now, but a stale one may still be here;
+                        -- os.execv raises on "cannot execute", caught by try.
+                        os.execv(proc, {"extract", ver, path.join("build", ver, "assets")})
+                        return true
+                    end
+                }
+                if not generated or not os.isfile(path.join(dir, "map_offsets.h")) then
+                    raise("build/" .. ver .. "/assets/{map,gfx}_offsets.h are missing and could not be generated"
+                          .. " automatically (no runnable host tools/bin/asset_processor).\n" .. hint)
+                end
+                print("[tmc_pc] generated build/%s/assets/{map,gfx}_offsets.h from %s", ver, rom)
+            end
+        end
+
         -- Regenerate port/generated_sounds_embed.cpp from
         -- assets/sounds.json so the binary always carries an
         -- up-to-date fallback. The Python helper no-ops when the
@@ -869,8 +928,21 @@ target("tmc_pc")
     add_files("port/port_upscale.c") -- xBRZ-style pixel-art upscaler
     add_files("port/port_save.c")        -- EEPROM save emulation
     add_files("port/port_softslots.c")   -- Extra item-equip buttons (X/Y/L2/R2)
+    add_files("port/port_second_screen.c") -- Second-display panel (AYN Thor); compositor compiles everywhere, surface plumbing is Android-only
+    add_files("port/port_second_screen_state.c") -- Thread-safe gSave/gRoomControls snapshot for the second screen
+    add_files("port/port_second_screen_render.c") -- Item-icon compositor for the second screen (reads ROM/asset data directly)
+    add_files("port/port_second_screen_worldmap.c") -- Hyrule map art for the second screen, decoded from ROM at runtime
+    add_files("port/port_second_screen_dungeonmap.c") -- Authentic dungeon-map art for the second screen
+    add_files("port/port_second_screen_quest.c") -- Quest-status screen art for the second screen
+    add_files("port/port_second_screen_theme.c") -- TMC menu chrome / HUD art for the second screen, decoded from ROM
+    if is_plat("android") then
+        -- JNI bridge only — references <jni.h>/<android/native_window_jni.h>,
+        -- doesn't compile on other platforms.
+        add_files("port/port_second_screen_jni.cpp")
+    end
     add_files("port/port_roll_attack_macro.c") -- One-button roll attack (default: D)
     add_files("port/port_touch_controls.cpp")
+    add_files("port/port_handheld.c")    -- one-screen phones: game / panel / controls bands
     add_files("port/port_filter.c")      -- CRT/LCD post-process filters
     add_files("port/port_animation.c")   -- Animation system (ported from ASM)
     add_files("port/port_math.c")        -- Math functions (CalcDistance, direction, Sqrt, Div)
@@ -1016,6 +1088,14 @@ target("tmc_pc")
     -- on Linux/Android; it's a no-op stub on Windows/macOS (Vulkan/Metal there).
     if has_config("gpu_renderer") and is_plat("linux", "android") then
         add_syslinks("EGL", "GLESv2")
+        if is_plat("android") then
+            -- The compute entry points that backend calls (glDispatchCompute,
+            -- glBindBufferBase, glMemoryBarrier, glMapBufferRange,
+            -- glUnmapBuffer) are GLES 3.1, and the NDK puts those in
+            -- libGLESv3 — libGLESv2 stops at 2.0, so the link fails without
+            -- this even though the desktop GL loader resolves them fine.
+            add_syslinks("GLESv3")
+        end
     end
 
     -- Compiler flags
@@ -1205,6 +1285,9 @@ target("ppu_gpu_parity")
     add_files("port/port_gpu_raster_gl.cpp")
     add_packages("libsdl3")
     add_syslinks("EGL", "GLESv2")
+    if is_plat("android") then
+        add_syslinks("GLESv3") -- see the tmc_pc target: GLES 3.1 lives there on the NDK
+    end
     add_mingw_static_cpp_runtime()
 target_end()
 

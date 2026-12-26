@@ -50,7 +50,26 @@ bool Port_Config_GetVoxelWallFade(void);
 void Port_Config_SetVoxelWallFade(bool on);
 int Port_Config_GetVoxelPitch(void);
 void Port_Config_CycleVoxelPitch(int dir);
+/* Android touch overlay master switch. Off both hides it and stops it
+ * claiming touches, so nothing sits between the player and the game. */
+bool Port_Config_GetTouchControls(void);
+void Port_Config_SetTouchControls(bool on);
 bool Port_Config_PortSettingsMenuEnabled(void);
+
+/* False = Start no longer opens the game's pause menu during play
+ * (issue #14). The F8 port menu and the file-select screens are
+ * unaffected. Default true. */
+/* True = the panel's overworld map hides zoom-grid regions the player has
+ * not walked into yet (issue #13). Session-scoped tracking, so this is
+ * off by default — see the definition in port_runtime_config.cpp. */
+bool Port_Config_GetSecondScreenMapFog(void);
+void Port_Config_SetSecondScreenMapFog(bool enabled);
+/* Autosave also writes the in-game save file, not just the save-state ring. */
+bool Port_Config_GetAutosaveToFile(void);
+void Port_Config_SetAutosaveToFile(bool enabled);
+
+bool Port_Config_GamePauseMenuEnabled(void);
+void Port_Config_SetGamePauseMenuEnabled(bool enabled);
 void Port_Config_SetWindowScale(u8 scale);
 void Port_Config_SetUpscaleMethod(const char* method);
 void Port_Config_SetTargetFps(u32 fps);
@@ -204,6 +223,33 @@ void Port_Config_SetA11yRadar(bool on);
 bool Port_Config_GetA11yWalls(void);
 void Port_Config_SetA11yWalls(bool on);
 
+/* Second-screen (AYN Thor bottom panel) map-behavior toggles — the rows on
+ * that screen's own settings tab. Read by port_second_screen.c each frame,
+ * written from its tap handler. All persisted to config.json, default on. */
+bool Port_Config_GetSecondScreenFollowCam(void);
+void Port_Config_SetSecondScreenFollowCam(bool on);
+bool Port_Config_GetSecondScreenCrestPins(void);
+void Port_Config_SetSecondScreenCrestPins(bool on);
+bool Port_Config_GetSecondScreenFloorReturn(void);
+void Port_Config_SetSecondScreenFloorReturn(bool on);
+/* The panel's backdrop dressing, as an SS_BACKDROP_* style id (see
+ * port_second_screen_theme.h). Stored as a plain int rather than an enum
+ * so this header stays independent of the second screen's; the panel is
+ * what sanitises the stored value. Default 0 = the menu's parchment. */
+int Port_Config_GetSecondScreenBackdrop(void);
+void Port_Config_SetSecondScreenBackdrop(int style);
+/* Swap the game and the panel between the two screens. Applied by the
+ * Android shell at launch (it reads config.json before starting the game
+ * activity, and targets the display this flag asks for), never live — so
+ * the panel row that writes it shows RESTART until it actually took. */
+bool Port_Config_GetSecondScreenSwap(void);
+void Port_Config_SetSecondScreenSwap(bool on);
+/* Hide the game's own top-screen HUD (hearts/rupees) while the second
+ * screen carries vitals. Engine gate sits with DrawUIElements; gameplay
+ * only — menus keep their UI. Default off. */
+bool Port_Config_GetHideTopHud(void);
+void Port_Config_SetHideTopHud(bool on);
+
 /* Speedrun practice mode (port_practice.c). Overlay toggles + slow-mo factor
  * (0.05..1.0; 1.0 = normal speed). All persisted to config.json. */
 bool Port_Config_GetPracticeShowTimer(void);
@@ -356,6 +402,14 @@ bool Port_Config_GetLeftStick(float* outX, float* outY);
  * meaningful when REBORN_FEAT_ANALOG_360_MOVEMENT is enabled. Default 0.30. */
 float Port_Config_GetAnalogDeadzone(void);
 void Port_Config_SetAnalogDeadzone(float v);
+
+/* Half-width in degrees of the "walk straight" window around each cardinal
+ * for 360° analog movement, range [0..22.5]. A stick held slightly off
+ * vertical otherwise lands on a neighbouring 11.25° slot and Link drifts
+ * sideways; angles this close to a cardinal snap onto it exactly. 0 keeps
+ * the raw 32-way snap. Default 12. */
+float Port_Config_GetAnalogCardinalSnap(void);
+void Port_Config_SetAnalogCardinalSnap(float v);
 
 /* Clear the per-input "pressed this frame" edge cache. Call after the
  * port has committed KEYINPUT and the engine has read it, so the next

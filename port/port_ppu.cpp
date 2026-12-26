@@ -10,6 +10,7 @@
 #include "port_imgui_menu.h"
 #include "port_softslots.h"
 #include "port_touch_controls.h"
+#include "port_handheld.h"
 #include "port_widescreen.h"
 
 #ifdef launcher
@@ -153,6 +154,8 @@ extern "C" int Port_PPU_VisibleFrameWidth(void) {
     if (sWindow != nullptr) {
         int w = 0, h = 0;
         SDL_GetWindowSizeInPixels(sWindow, &w, &h);
+        int bandTop = 0;
+        Port_Handheld_GetGameBand(&bandTop, &h); /* split phones: the band is the "window" */
         Port_Widescreen_SetWindowPixels(w, h);
     }
     /* Width latched at the vblank that produced this frame's tilemap, OAM and
@@ -339,6 +342,9 @@ static void Port_PPU_ComputeViewportRects(int outW, int outH, int fbW, int fbH, 
                                           int* stageH, int* frameX, int* frameY, int* frameW, int* frameH) {
     const int FW = fbW;
     const int FH = fbH;
+    /* One-screen phones: everything below happens inside the game band. */
+    int bandTop = 0;
+    Port_Handheld_GetGameBand(&bandTop, &outH);
 
     int aspW = FW;
     int aspH = FH;
@@ -368,6 +374,7 @@ static void Port_PPU_ComputeViewportRects(int outW, int outH, int fbW, int fbH, 
             break;
     }
     Port_PPU_FitAspectRect(outW, outH, aspW, aspH, stageX, stageY, stageW, stageH);
+    *stageY += bandTop;
     // Inside the stage, fit the GBA frame at its native 3:2.
     int fx, fy, fw, fh;
     Port_PPU_FitAspectRect(*stageW, *stageH, FW, FH, &fx, &fy, &fw, &fh);
@@ -1750,11 +1757,14 @@ extern "C" void Port_PPU_PresentFrame(void) {
              * failed), fall back to the legacy SDL_RenderDebugText
              * overlay so the menu still works. The soft-slot overlay
              * is a separate HUD layer and always uses SDL primitives. */
-            if (!Port_ImGui_Render()) {
+            const bool imgui = Port_ImGui_Render(); /* draws the touch controls too */
+            if (!imgui) {
                 Port_DebugMenu_Render(sRenderer, outW, outH);
             }
             Port_SoftSlots_RenderOverlay(sRenderer, outW, outH);
-            Port_TouchControls_Render(sRenderer, outW, outH);
+            if (!imgui) {
+                Port_TouchControls_Render(sRenderer, outW, outH);
+            }
         }
         if (Port_PPU_PresentationCapturePath()) {
             SDL_Surface* shot = SDL_RenderReadPixels(sRenderer, nullptr);
@@ -1858,6 +1868,17 @@ extern "C" void Port_PPU_CyclePresentationMode(int direction) {
     sPresentMode = (PresentMode)next;
     Port_Config_SetUpscaleMethod(Port_PPU_MethodForMode(sPresentMode));
     fprintf(stderr, "PPU upscale: %s\n", Port_PPU_PresentationModeName());
+}
+
+/* The second-screen panel's HD GRAPHICS row: contour smoothing on or off,
+ * whatever finer mode the port menu had picked. */
+extern "C" bool Port_PPU_SmoothingEnabled(void) {
+    return sPresentMode == PresentMode::XbrzLinear || sPresentMode == PresentMode::XbrzNearest;
+}
+
+extern "C" void Port_PPU_SetSmoothing(bool on) {
+    sPresentMode = on ? PresentMode::XbrzLinear : PresentMode::NearestRaw;
+    Port_Config_SetUpscaleMethod(Port_PPU_MethodForMode(sPresentMode));
 }
 
 extern "C" void Port_PPU_ToggleSmoothing(void) {

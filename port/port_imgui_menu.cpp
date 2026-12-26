@@ -22,6 +22,7 @@
  */
 
 #include <SDL3/SDL.h>
+#include "port_touch_controls.h"
 #include "port_imgui_menu.h"
 #include <imgui.h>
 
@@ -69,6 +70,7 @@ extern "C" void Port_ApplyLanguage(void);
 #include "port_hd_text.h"
 #include "port_menu_background.h"
 #include "port_reborn.h"
+#include "port_second_screen.h"
 #include "port_discord_rpc.h" /* Port_DiscordRpc_IsEnabled / SetEnabled */
 #include "port_tts.h"         /* Port_TTS_* — accessibility tab + focus reader */
 #include "port_a11y_cues.h"   /* Port_A11y_ScanSurroundings — navigation cues */
@@ -1202,6 +1204,9 @@ static bool sQuitModalConfirmed = false; /* set to true on "Save & Quit" or "Qui
 extern "C" bool Port_ImGui_QuitConfirmed(void) {
     return sQuitModalConfirmed;
 }
+extern "C" bool Port_ImGui_QuitModalOpen(void) {
+    return sQuitModalArmed;
+}
 extern "C" void Port_ImGui_RequestQuitModal(void) {
     /* If a previous confirm already fired, honour it and let the host
      * exit. This catches the rare double-click on the X button. */
@@ -1626,9 +1631,26 @@ extern "C" bool Port_ImGui_Render(void) {
     /* Toast survives the menu being closed (e.g. after a warp). */
     DrawToast(Port_DebugMenu_Toast());
 
-    /* Always show the click-to-open trigger so mouse/touch users have a
-     * way in without the F8 hotkey. */
-    DrawMenuTrigger();
+    /* The click-to-open trigger, so mouse/touch users have a way in without
+     * the F8 hotkey. It rides the touch-overlay switch: it exists for people
+     * with no keyboard, and someone who has turned the on-screen controls
+     * off wants the game screen clear of overlay furniture, this corner
+     * included. F8 and the gamepad chord still open the menu.
+     *
+     * Issue #10: on a dual-screen handheld the panel's SETTINGS tab has a
+     * PORT MENU row, so the corner chip is redundant furniture sitting on
+     * top of the game — the last piece of overlay on the game screen. Drop
+     * it there and leave the desktop trigger alone, where the panel may not
+     * be present to replace it. */
+#ifdef __ANDROID__
+    if (!Port_SecondScreen_HasSurface() && Port_Config_GetTouchControls() && Port_Config_PortSettingsMenuEnabled()) {
+        DrawMenuTrigger();
+    }
+#else
+    if (Port_Config_GetTouchControls() && Port_Config_PortSettingsMenuEnabled()) {
+        DrawMenuTrigger();
+    }
+#endif
 
     /* Quit-save confirm modal — only renders when armed by
      * Port_ImGui_RequestQuitModal (called from port_bios.c when SDL
@@ -1694,11 +1716,8 @@ extern "C" bool Port_ImGui_Render(void) {
 #ifdef TMC_RA
     Port_RA_UI_DrawOverlay();
 #endif
-#ifdef TMC_GPU_RENDERER
-    if (gpuBackend) {
-        Port_TouchControls_RenderImGui((int)ImGui::GetIO().DisplaySize.x, (int)ImGui::GetIO().DisplaySize.y);
-    }
-#endif
+    /* Both backends: the GPU path has no SDL_Renderer to draw them with. */
+    Port_TouchControls_RenderImGui((int)ImGui::GetIO().DisplaySize.x, (int)ImGui::GetIO().DisplaySize.y);
     ImGui::Render();
 #ifdef TMC_GPU_RENDERER
     if (gpuBackend) {

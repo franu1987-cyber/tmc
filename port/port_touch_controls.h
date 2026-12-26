@@ -14,6 +14,7 @@ void Port_TouchControls_NotifyGamepadUsed(void);
 void Port_TouchControls_SetGamepadAvailable(bool available);
 bool Port_TouchControls_InputPressed(PortInput input);
 void Port_TouchControls_Render(SDL_Renderer* renderer, int windowWidth, int windowHeight);
+/* Same controls through ImGui, themed. Call between NewFrame and Render. */
 void Port_TouchControls_RenderImGui(int windowWidth, int windowHeight);
 
 bool Port_TouchControls_ConsumeSettingsRequest(void);

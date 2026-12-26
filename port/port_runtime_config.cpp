@@ -98,7 +98,17 @@ const std::array<Def, PORT_INPUT_COUNT> kDefaults = { {
 
 u8 sScale = 3;
 u8 sInternalScale = 1;
-std::string sUpscaleMethod = "nearest";
+/* Phones and handheld panels show each GBA pixel 4-6 times over, so Android
+ * starts with contour smoothing and HD dialogue; the panel's HD GRAPHICS row
+ * goes back to plain pixels. */
+#ifdef __ANDROID__
+constexpr const char* kDefaultUpscale = "xbrz_linear";
+constexpr bool kDefaultHdDialogue = true;
+#else
+constexpr const char* kDefaultUpscale = "nearest";
+constexpr bool kDefaultHdDialogue = false;
+#endif
+std::string sUpscaleMethod = kDefaultUpscale;
 u64 sFrameTimeNs = 1000000000ULL / 60; /* 60 FPS cap by default (VSync-effective); see kDefaultFrameTimeNs */
 bool sPortSettingsMenuEnabled = true;
 /* Persisted active save-profile filename. Defaults to tmc.sav. The
@@ -120,8 +130,9 @@ float sTouchOpacity = 1.0f; /* multiplies every control's alpha  */
  * scanline pixels (384x160 vs 240x160), which is why this was once off for
  * Android — but the width tracks the window's aspect rather than always
  * running the full 384 (Port_Widescreen_TargetViewWidth), so a 16:9 handheld
- * pays ~18% rather than 60%. Anyone it does cost can turn it off in the
- * F8 menu; native-240 builds ignore this flag entirely.
+ * pays ~18% rather than 60%, and the dual-screen target chip carries it.
+ * Anyone it does cost can turn it off in the panel's SETTINGS; the row is
+ * hidden on native-240 builds, which ignore this flag entirely.
  * Console-Parity still forces it off. */
 bool sWidescreenEnabled = true;
 /* Console-Parity mode. When true the port suppresses every feature that
@@ -143,6 +154,10 @@ bool sVoxelView = false;
 bool sVoxelWallFade = true;
 /* Voxel view camera elevation in degrees (F8 stepper). */
 int sVoxelPitch = 50;
+/* The Android touch overlay (port_touch_controls.cpp). Off removes it from
+ * the screen AND stops it consuming touches — a handheld with real buttons
+ * wants neither the clutter over the game nor the dead zones under it. */
+bool sTouchControls = true;
 int sPreferredRegion = -1;
 std::string sRomPatch;
 int sPreferredLanguage = -1;
@@ -181,6 +196,26 @@ bool sA11yFootsteps = false;
 bool sA11yHazards = false;
 bool sA11yRadar = false;
 bool sA11yWalls = false;
+/* Second-screen (AYN Thor bottom panel) map-behavior toggles, surfaced as
+ * tappable rows on that screen's own settings tab. All default on. */
+bool sSecondScreenFollowCam = true;
+bool sSecondScreenCrestPins = true;
+bool sSecondScreenFloorReturn = true;
+/* Which dressing the panel paints behind everything (an SS_BACKDROP_*
+ * style id). 0 = the pause menu's parchment, i.e. the original look. */
+int sSecondScreenBackdrop = 0;
+/* Swap the two screens: with this on, the Android shell launches the game
+ * activity onto the secondary display and hosts the panel on the main one.
+ * Read by the Java launcher (TMCLauncherActivity) straight out of
+ * config.json before the game process gets a window, so it only takes
+ * effect at the NEXT launch — SDL's Android backend syncs a window's
+ * system-bar/immersive state from the flags of the SDL_CreateWindow call
+ * that made it, so moving the game between displays live is not a thing
+ * this port can do without recreating that window. Default off. */
+bool sSecondScreenSwap = false;
+/* Hide the game's own HUD on the top screen while the second screen shows
+ * vitals — the engine-side gate lives with DrawUIElements. Default off. */
+bool sHideTopHud = false;
 /* Speedrun practice mode (port_practice.c). Overlays default off so normal
  * play stays uncluttered; slow-mo defaults to 1.0 (normal speed). */
 bool sPracticeShowTimer = false;
@@ -190,6 +225,22 @@ float sPracticeSlowmo = 1.0f;
 /* Runtime toggles that previously lived only in memory (issue #146): they
  * now persist to config.json and are re-applied at startup. */
 bool sDiscordRpc = false;
+/* Start opens the game's own pause menu on the main screen. Turned off,
+ * Start is inert in-game (issue #14): on a dual-screen handheld the panel
+ * already shows the map, quest status and inventory, so covering the game
+ * with the stock menu breaks the two-screen illusion. Does not touch the
+ * F8 port menu, and never blocks the file-select or naming screens. */
+bool sGamePauseMenu = true;
+/* Hide overworld regions the player has not reached yet on the panel map
+ * (issue #13). The map art is one finished picture of Hyrule, so shipped
+ * behaviour hands a new player the whole overworld at once.
+ *
+ * Off by default: it changes how the map reads for everyone, and the
+ * tracking is session-scoped, so a player who loads a long-running save
+ * would find their own Hyrule blanked until they walked it again. Opt in
+ * from the panel's SETTINGS tab. */
+bool sSecondScreenMapFog = false;
+bool sAutosaveToFile = false;
 bool sVSyncCfg = true; /* matches Port_PPU's sVSyncEnabled default */
 /* GPU PPU rasterizer (docs/gpu-rasterizer-design.md): default on where the
  * SDL_GPU presentation path is active; the CPU rasterizer is the automatic
@@ -218,7 +269,7 @@ bool sSfxMuted = false;
 bool sConfirmQuit = true;      /* prompt Save & Quit on close/quit */
 int sMenuNintendoLayout = 0;   /* 0=auto, 1=Nintendo, 2=standard */
 bool sHoldAdvanceText = false; /* hold an advance key to keep paging text */
-bool sHdDialogue = false;
+bool sHdDialogue = kDefaultHdDialogue;
 bool sMenuArtBackground = true;
 bool sRollAttackMacroEnabled = true;
 #ifdef __ANDROID__
@@ -234,6 +285,12 @@ bool sFullscreenHideCursor = true; /* hide the OS cursor while fullscreen */
 bool sSkipLauncher = false;
 bool sPauseOnMenuOpen = false; /* freeze the game world while F8 is open */
 float sAnalogDeadzone = 0.30f;     /* 360° stick deadzone magnitude [0..0.95] */
+/* Half-width, in degrees, of the "walk straight" window around each of the
+ * four cardinals. 360° movement snaps to 11.25° steps, so a stick held a
+ * few degrees off vertical still reads as a diagonal and Link drifts. Any
+ * angle within this many degrees of up/down/left/right is pulled onto the
+ * cardinal exactly. 0 disables it and restores raw 32-way snapping. */
+float sAnalogCardinalSnap = 12.0f; /* degrees [0..22.5] */
 std::string sShaderPreset;         /* path to active .glslp, empty = none */
 unsigned sRebornFeatures = 0;      /* bitmask of enabled Reborn features */
 bool sHasRebornFeatures = false;   /* was the key present in config.json? */
@@ -343,11 +400,17 @@ const BoolCfg kBoolCfg[] = {
     { "voxel_view", &sVoxelView, false },
     { "voxel_wall_fade", &sVoxelWallFade, true },
     { "tts_enabled", &sTtsEnabled, false },
+    { "touch_controls", &sTouchControls, true },
     { "a11y_cues", &sA11yCues, false },
     { "a11y_footsteps", &sA11yFootsteps, false },
     { "a11y_hazards", &sA11yHazards, false },
     { "a11y_radar", &sA11yRadar, false },
     { "a11y_walls", &sA11yWalls, false },
+    { "second_screen_follow_cam", &sSecondScreenFollowCam, true },
+    { "second_screen_windcrest_pins", &sSecondScreenCrestPins, true },
+    { "second_screen_floor_auto_return", &sSecondScreenFloorReturn, true },
+    { "second_screen_swap", &sSecondScreenSwap, false },
+    { "hide_top_hud", &sHideTopHud, false },
     { "practice_show_timer", &sPracticeShowTimer, false },
     { "practice_show_inputs", &sPracticeShowInputs, false },
     { "practice_show_history", &sPracticeShowHistory, false },
@@ -364,7 +427,7 @@ const BoolCfg kBoolCfg[] = {
     { "ribbon_mode", &sRibbonCfg, true },
     { "menu_hint_seen", &sMenuHintSeen, false },
     { "hold_advance_text", &sHoldAdvanceText, false },
-    { "hd_dialogue", &sHdDialogue, false },
+    { "hd_dialogue", &sHdDialogue, kDefaultHdDialogue },
     { "menu_art_background", &sMenuArtBackground, true },
     { "roll_attack_macro", &sRollAttackMacroEnabled, true },
 #ifdef __ANDROID__
@@ -383,6 +446,9 @@ const BoolCfg kBoolCfg[] = {
     { "rando_obscure", &sRandoObscure, false },
     { "rando_kinstones", &sRandoKinstones, true },
     { "rando_entrances", &sRandoEntrances, false },
+    { "game_pause_menu", &sGamePauseMenu, true },
+    { "second_screen_map_fog", &sSecondScreenMapFog, false },
+    { "autosave_to_file", &sAutosaveToFile, false },
     { "rando_dojos", &sRandoDojos, true },
     { "rando_open_world", &sRandoOpenWorld, false },
     { "rando_homewarp", &sRandoHomewarp, true },
@@ -400,9 +466,10 @@ const IntCfg kIntCfg[] = {
     { "rando_heart_color", &sRandoHeartColor, 0 },      { "rando_tricks", &sRandoTricks, 0 },
     { "rando_accessibility", &sRandoAccessibility, 0 }, { "voxel_pitch", &sVoxelPitch, 50 },
     { "menu_nintendo_layout", &sMenuNintendoLayout, 0 },
+    { "second_screen_backdrop", &sSecondScreenBackdrop, 0 },
 };
 const StrCfg kStrCfg[] = {
-    { "upscale_method", &sUpscaleMethod, "nearest" },
+    { "upscale_method", &sUpscaleMethod, kDefaultUpscale },
     { "active_save_profile", &sActiveSaveProfile, "tmc.sav" },
     { "tts_voice", &sTtsVoice, "" },
     { "tts_language", &sTtsLanguage, "" },
@@ -421,6 +488,7 @@ const FloatCfg kFloatCfg[] = {
     { "music_volume", &sMusicVolume, 1.0 },
     { "sfx_volume", &sSfxVolume, 1.0 },
     { "analog_deadzone", &sAnalogDeadzone, 0.30 },
+    { "analog_cardinal_snap", &sAnalogCardinalSnap, 12.0 },
 };
 const ScaleCfg kScaleCfg[] = {
     { "window_scale", &sScale, 3, 1, 10 },
@@ -772,6 +840,31 @@ static void CloseGamepad(SDL_JoystickID id) {
     }
 }
 
+/* First launch on Android: start in the phone's language when the game has it.
+ * Values are Port_Config_PreferredLanguage's; a ROM without that language
+ * ignores them (Port_ApplyLanguage). -1 = leave it to the ROM. */
+static int SystemLanguagePreference() {
+#ifdef __ANDROID__
+    static const struct {
+        const char* code;
+        int value;
+    } kLanguages[] = { { "en", 1 }, { "fr", 2 }, { "de", 3 }, { "es", 4 }, { "it", 5 } };
+    int result = -1, count = 0;
+    SDL_Locale** locales = SDL_GetPreferredLocales(&count);
+    for (int i = 0; locales != nullptr && i < count && result < 0; ++i) {
+        for (const auto& l : kLanguages) {
+            if (locales[i]->language != nullptr && std::strcmp(locales[i]->language, l.code) == 0) {
+                result = l.value;
+            }
+        }
+    }
+    SDL_free(locales);
+    return result;
+#else
+    return -1;
+#endif
+}
+
 extern "C" void Port_Config_Load(const char* path) {
     nlohmann::json j = DefaultsJson();
     const std::filesystem::path p = path ? path : "config.json";
@@ -790,6 +883,7 @@ extern "C" void Port_Config_Load(const char* path) {
             j = DefaultsJson();
         }
     } else {
+        j["preferred_language"] = SystemLanguagePreference();
         std::ofstream(p) << j.dump(4) << '\n';
     }
 
@@ -1003,6 +1097,14 @@ extern "C" void Port_Config_CycleVoxelPitch(int dir) {
     i = std::clamp(i + (dir < 0 ? -1 : 1), 0, 4);
     sVoxelPitch = kVoxelPitches[i];
     sConfigJson["voxel_pitch"] = sVoxelPitch;
+    SaveConfig();
+}
+extern "C" bool Port_Config_GetTouchControls(void) {
+    return sTouchControls;
+}
+extern "C" void Port_Config_SetTouchControls(bool on) {
+    sTouchControls = on;
+    sConfigJson["touch_controls"] = on;
     SaveConfig();
 }
 
@@ -1944,6 +2046,58 @@ extern "C" void Port_Config_SetA11yWalls(bool on) {
     SaveConfig();
 }
 
+/* ---- Second-screen map behavior --------------------------------------- */
+extern "C" bool Port_Config_GetSecondScreenFollowCam(void) {
+    return sSecondScreenFollowCam;
+}
+extern "C" void Port_Config_SetSecondScreenFollowCam(bool on) {
+    sSecondScreenFollowCam = on;
+    sConfigJson["second_screen_follow_cam"] = on;
+    SaveConfig();
+}
+extern "C" bool Port_Config_GetSecondScreenCrestPins(void) {
+    return sSecondScreenCrestPins;
+}
+extern "C" void Port_Config_SetSecondScreenCrestPins(bool on) {
+    sSecondScreenCrestPins = on;
+    sConfigJson["second_screen_windcrest_pins"] = on;
+    SaveConfig();
+}
+extern "C" bool Port_Config_GetSecondScreenFloorReturn(void) {
+    return sSecondScreenFloorReturn;
+}
+extern "C" void Port_Config_SetSecondScreenFloorReturn(bool on) {
+    sSecondScreenFloorReturn = on;
+    sConfigJson["second_screen_floor_auto_return"] = on;
+    SaveConfig();
+}
+extern "C" int Port_Config_GetSecondScreenBackdrop(void) {
+    return sSecondScreenBackdrop;
+}
+extern "C" void Port_Config_SetSecondScreenBackdrop(int style) {
+    sSecondScreenBackdrop = style;
+    sConfigJson["second_screen_backdrop"] = style;
+    SaveConfig();
+}
+extern "C" bool Port_Config_GetSecondScreenSwap(void) {
+    return sSecondScreenSwap;
+}
+extern "C" void Port_Config_SetSecondScreenSwap(bool on) {
+    sSecondScreenSwap = on;
+    sConfigJson["second_screen_swap"] = on;
+    /* Written straight through: the Java launcher re-reads config.json on
+     * the next cold start, so an unsaved toggle would silently do nothing. */
+    SaveConfig();
+}
+extern "C" bool Port_Config_GetHideTopHud(void) {
+    return sHideTopHud;
+}
+extern "C" void Port_Config_SetHideTopHud(bool on) {
+    sHideTopHud = on;
+    sConfigJson["hide_top_hud"] = on;
+    SaveConfig();
+}
+
 /* ---- Speedrun practice mode ------------------------------------------- */
 extern "C" bool Port_Config_GetPracticeShowTimer(void) {
     return sPracticeShowTimer;
@@ -2212,6 +2366,42 @@ extern "C" bool Port_Config_GetPauseOnMenuOpen(void) {
 extern "C" void Port_Config_SetPauseOnMenuOpen(bool on) {
     sPauseOnMenuOpen = on;
     sConfigJson["pause_on_menu_open"] = on;
+    SaveConfig();
+}
+extern "C" bool Port_Config_GetAutosaveToFile(void) {
+    return sAutosaveToFile;
+}
+extern "C" void Port_Config_SetAutosaveToFile(bool on) {
+    sAutosaveToFile = on;
+    sConfigJson["autosave_to_file"] = on;
+    SaveConfig();
+}
+extern "C" bool Port_Config_GetSecondScreenMapFog(void) {
+    return sSecondScreenMapFog;
+}
+extern "C" void Port_Config_SetSecondScreenMapFog(bool on) {
+    sSecondScreenMapFog = on;
+    sConfigJson["second_screen_map_fog"] = on;
+    SaveConfig();
+}
+extern "C" bool Port_Config_GamePauseMenuEnabled(void) {
+    return sGamePauseMenu;
+}
+extern "C" void Port_Config_SetGamePauseMenuEnabled(bool on) {
+    sGamePauseMenu = on;
+    sConfigJson["game_pause_menu"] = on;
+    SaveConfig();
+}
+extern "C" float Port_Config_GetAnalogCardinalSnap(void) {
+    return sAnalogCardinalSnap;
+}
+extern "C" void Port_Config_SetAnalogCardinalSnap(float v) {
+    if (v < 0.0f)
+        v = 0.0f;
+    if (v > 22.5f)
+        v = 22.5f;
+    sAnalogCardinalSnap = v;
+    sConfigJson["analog_cardinal_snap"] = (double)v;
     SaveConfig();
 }
 extern "C" float Port_Config_GetAnalogDeadzone(void) {

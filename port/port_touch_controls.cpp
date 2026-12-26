@@ -1,5 +1,6 @@
 #include "port_touch_controls.h"
 #include "port_runtime_config.h"
+#include "port_handheld.h"
 
 #include <algorithm>
 #include <array>
@@ -9,8 +10,9 @@
 #include <cstring>
 #include <vector>
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(TMC_TOUCH_PREVIEW)
 #include <imgui.h>
+
 
 /* Engine-side helper (port_linked_stubs.c): 1 while the R button has a
  * specific context action, driving the R face-button glow. */
@@ -119,7 +121,40 @@ bool ZoneContains(const TouchZone& z, float x, float y) {
 }
 
 float LayoutUnit(int w, int h) {
-    return Clamp(MinDim(w, h) * 0.095f * Port_Config_TouchScale(), 40.0f, 170.0f);
+    return Clamp(MinDim(w, h) * 0.095f * Port_Config_TouchScale(), 40.0f, MinDim(w, h) * 0.155f);
+}
+
+/* One-screen phones give the controls a band of their own under the panel, so
+ * they are sized from that band and never overlap the picture. */
+struct Band {
+    float top;
+    float h;
+};
+
+bool SplitBand(Band* b) {
+    int top = 0, h = 0;
+    if (!Port_Handheld_GetControlsBand(&top, &h)) {
+        return false;
+    }
+    b->top = static_cast<float>(top);
+    b->h = static_cast<float>(h);
+    return true;
+}
+
+/* The band is full at 1.0x; past ~1.12x the face buttons would touch. */
+float SplitScale() {
+    return Clamp(Port_Config_TouchScale(), 0.6f, 1.12f);
+}
+
+float SplitFaceR(int w, const Band& b) {
+    return std::min(static_cast<float>(w) * 0.088f, b.h * 0.135f) * SplitScale();
+}
+
+/* Movement control: centre and radius inside the band. */
+void SplitStick(int w, const Band& b, float* cx, float* cy, float* r) {
+    *cx = static_cast<float>(w) * 0.25f;
+    *cy = b.top + b.h * 0.49f;
+    *r = std::min(static_cast<float>(w) * 0.19f, b.h * 0.29f) * SplitScale();
 }
 
 JoyGeom BuildJoyGeom(int w, int h) {
@@ -127,10 +162,16 @@ JoyGeom BuildJoyGeom(int w, int h) {
     const float fh = static_cast<float>(std::max(1, h));
     const float unit = LayoutUnit(w, h);
     JoyGeom g;
+    Band band;
+    if (SplitBand(&band)) {
+        SplitStick(w, band, &g.cx, &g.cy, &g.outerR);
+        g.knobR = g.outerR * 0.42f;
+        return g;
+    }
     g.cx = fw * 0.19f;
     g.cy = fh * 0.76f;
-    g.outerR = Clamp(unit * 1.05f, 70.0f, 138.0f);
-    g.knobR = Clamp(unit * 0.33f, 24.0f, 46.0f);
+    g.outerR = Clamp(unit * 1.05f, 70.0f, MinDim(w, h) * 0.17f);
+    g.knobR = Clamp(unit * 0.33f, 24.0f, MinDim(w, h) * 0.055f);
     return g;
 }
 
@@ -144,6 +185,13 @@ SettingsBtnGeom BuildSettingsBtnGeom(int w, int h) {
     const float fh = static_cast<float>(std::max(1, h));
     const float unit = LayoutUnit(w, h);
     SettingsBtnGeom g;
+    Band band;
+    if (SplitBand(&band)) {
+        g.r = SplitFaceR(w, band) * 0.52f;
+        g.cx = static_cast<float>(w) * 0.5f;
+        g.cy = band.top + band.h * 0.13f;
+        return g;
+    }
     g.r = Clamp(unit * 0.50f, 32.f, 60.f);
     g.cx = g.r + unit * 0.35f;
     g.cy = fh * 0.50f;
@@ -155,9 +203,15 @@ DpadGeom BuildDpadGeom(int w, int h) {
     const float fh = static_cast<float>(std::max(1, h));
     const float unit = LayoutUnit(w, h);
     DpadGeom g;
+    Band band;
+    if (SplitBand(&band)) {
+        SplitStick(w, band, &g.cx, &g.cy, &g.half);
+        g.arm = g.half * 0.62f;
+        return g;
+    }
     g.cx = fw * 0.19f;
     g.cy = fh * 0.76f;
-    g.half = Clamp(unit * 1.20f, 80.0f, 160.0f);
+    g.half = Clamp(unit * 1.20f, 80.0f, MinDim(w, h) * 0.19f);
     g.arm = g.half * 0.62f;
     return g;
 }
@@ -183,6 +237,26 @@ std::array<TouchZone, 6> BuildButtonZones(int w, int h) {
     const float smallW = unit * 1.42f;
     const float selW = unit * 1.95f;
     const float staW = unit * 1.55f;
+
+    Band band;
+    if (SplitBand(&band)) {
+        const float r = SplitFaceR(w, band);
+        const float cx = fw * 0.76f;
+        const float cy = band.top + band.h * 0.47f;
+        const float pillH = r * 0.80f;
+        const float pillW = r * 2.35f;
+        const float rowY = band.top + band.h * 0.90f;
+        return { {
+            { PORT_INPUT_B, TouchShape::Circle, cx - r * 0.95f, cy + r * 0.95f, r, {}, "B" },
+            { PORT_INPUT_A, TouchShape::Circle, cx + r * 1.25f, cy - r * 0.45f, r, {}, "A" },
+            { PORT_INPUT_R, TouchShape::Circle, cx - r * 1.15f, cy - r * 1.15f, r, {}, "R" },
+            { PORT_INPUT_SELECT, TouchShape::Stadium, 0, 0, 0, MakeCentered(fw * 0.37f, rowY, pillW, pillH),
+              "SELECT" },
+            { PORT_INPUT_START, TouchShape::Stadium, 0, 0, 0, MakeCentered(fw * 0.63f, rowY, pillW, pillH), "START" },
+            { PORT_INPUT_L, TouchShape::Stadium, 0, 0, 0,
+              MakeCentered(fw * 0.14f, band.top + band.h * 0.12f, pillW * 0.8f, pillH), "L" },
+        } };
+    }
 
     return { {
         { PORT_INPUT_B, TouchShape::Circle, faceX - gap * 0.62f, faceY + gap * 0.42f, faceR, {}, "B" },
@@ -332,7 +406,12 @@ void TryAssignJoystick(int64_t fingerId, float x, float y) {
     }
     const float fw = static_cast<float>(sLastWindowW);
     const float fh = static_cast<float>(sLastWindowH);
-    if (x > fw * 0.45f || y < fh * 0.22f || y > fh * 0.86f) {
+    Band band;
+    if (SplitBand(&band)) {
+        if (x > fw * 0.48f || y < band.top || y > band.top + band.h) {
+            return;
+        }
+    } else if (x > fw * 0.45f || y < fh * 0.22f || y > fh * 0.86f) {
         return;
     }
     if (HitAnyButtonZone(x, y, sLastWindowW, sLastWindowH)) {
@@ -675,7 +754,224 @@ void DrawButtonZone(SDL_Renderer* ren, const TouchZone& z) {
     DrawFaceCircle(ren, z);
 }
 
+/* ---- Themed overlay ------------------------------------------------------
+ * Gold filigree, forest enamel and cut gems, all drawn from primitives: no
+ * game art, nothing to load, sharp at any density. */
+struct Rgb {
+    int r, g, b;
+};
+constexpr Rgb kGold{ 226, 178, 74 }, kGoldLit{ 255, 232, 150 }, kGoldDark{ 112, 74, 22 };
+constexpr Rgb kForest{ 24, 58, 38 }, kForestDark{ 11, 30, 21 }, kInk{ 18, 14, 8 }, kCream{ 255, 246, 214 };
+constexpr Rgb kEmerald{ 36, 158, 84 }, kRuby{ 190, 44, 52 }, kSapphire{ 48, 98, 190 }, kAmber{ 236, 160, 34 };
+
+ImU32 Col(const Rgb& c, int a) {
+    return IM_COL32(c.r, c.g, c.b, A(a));
+}
+
+Rgb Mix(const Rgb& a, const Rgb& b, float t) {
+    return { static_cast<int>(a.r + (b.r - a.r) * t), static_cast<int>(a.g + (b.g - a.g) * t),
+             static_cast<int>(a.b + (b.b - a.b) * t) };
+}
+
+void ThemeRing(ImDrawList* dl, float cx, float cy, float r, float w, int a) {
+    const ImVec2 c(cx, cy);
+    dl->AddCircle(c, r, Col(kGoldDark, a), 0, w + 3.0f);
+    dl->AddCircle(c, r, Col(kGold, a), 0, w);
+    dl->AddCircle(c, r + w * 0.22f, Col(kGoldLit, a * 3 / 4), 0, std::max(1.0f, w * 0.22f));
+}
+
+/* A leaf pointing along angle `ang`, base at (x, y). */
+void ThemeLeaf(ImDrawList* dl, float x, float y, float ang, float len, ImU32 fill, ImU32 vein) {
+    const float c = std::cos(ang), s = std::sin(ang);
+    auto at = [&](float along, float side) {
+        return ImVec2(x + (along * c - side * s) * len, y + (along * s + side * c) * len);
+    };
+    dl->PathLineTo(at(0.f, 0.f));
+    dl->PathBezierCubicCurveTo(at(0.25f, 0.42f), at(0.70f, 0.30f), at(1.f, 0.f));
+    dl->PathBezierCubicCurveTo(at(0.70f, -0.30f), at(0.25f, -0.42f), at(0.f, 0.f));
+    dl->PathFillConvex(fill);
+    dl->AddLine(at(0.08f, 0.f), at(0.86f, 0.f), vein, std::max(1.0f, len * 0.06f));
+}
+
+void ThemeText(ImDrawList* dl, float cx, float cy, float size, const char* text, int a) {
+    ImFont* font = ImGui::GetFont();
+    const ImVec2 ts = font->CalcTextSizeA(size, 10000.f, 0.f, text);
+    const float x = cx - ts.x * 0.5f, y = cy - ts.y * 0.5f, o = std::max(1.5f, size * 0.06f);
+    for (int i = 0; i < 4; ++i) {
+        dl->AddText(font, size, ImVec2(x + (i & 1 ? o : -o), y + (i & 2 ? o : -o)), Col(kInk, a), text);
+    }
+    dl->AddText(font, size, ImVec2(x, y), Col(kCream, a), text);
+}
+
+/* Round cut gem: shaded body, a lit crown and one highlight. */
+void ThemeGem(ImDrawList* dl, float cx, float cy, float r, const Rgb& base, bool held, int a) {
+    const Rgb lit = Mix(base, kCream, held ? 0.45f : 0.28f);
+    const Rgb dark = Mix(base, kInk, 0.45f);
+    const float drop = held ? 0.f : r * 0.07f;
+    dl->AddCircleFilled(ImVec2(cx, cy), r, Col(dark, a), 0);
+    dl->AddCircleFilled(ImVec2(cx, cy - drop), r * 0.90f, Col(base, a), 0);
+    for (int i = 0; i < 4; ++i) {
+        dl->AddCircleFilled(ImVec2(cx, cy - drop - r * 0.05f * static_cast<float>(i)),
+                            r * (0.76f - 0.13f * static_cast<float>(i)), Col(lit, a / 6), 0);
+    }
+    dl->AddEllipseFilled(ImVec2(cx - r * 0.30f, cy - drop - r * 0.50f), ImVec2(r * 0.32f, r * 0.15f),
+                         Col(kCream, a * 2 / 5), -0.45f);
+}
+
+/* Backdrop of the controls band on one-screen phones. */
+void ThemeBand(ImDrawList* dl, int w, const Band& b) {
+    const float W = static_cast<float>(w), y0 = b.top, y1 = b.top + b.h;
+    auto solid = [](const Rgb& c, int a) { return IM_COL32(c.r, c.g, c.b, a); };
+    dl->AddRectFilledMultiColor(ImVec2(0, y0), ImVec2(W, y1), solid(kForest, 255), solid(kForest, 255),
+                                solid(kForestDark, 255), solid(kForestDark, 255));
+    dl->PushClipRect(ImVec2(0, y0), ImVec2(W, y1), true);
+    const float step = W / 9.0f;
+    for (float x = -b.h; x < W + b.h; x += step) {
+        dl->AddLine(ImVec2(x, y0), ImVec2(x + b.h, y1), solid(kGold, 16), 2.0f);
+        dl->AddLine(ImVec2(x + b.h, y0), ImVec2(x, y1), solid(kGold, 16), 2.0f);
+    }
+    dl->PopClipRect();
+    const float m = W * 0.014f, rnd = W * 0.035f, t = std::max(2.0f, W * 0.0045f);
+    dl->AddRect(ImVec2(m, y0 + m), ImVec2(W - m, y1 - m), solid(kGoldDark, 255), rnd, 0, t + 3.0f);
+    dl->AddRect(ImVec2(m, y0 + m), ImVec2(W - m, y1 - m), solid(kGold, 255), rnd, 0, t);
+    dl->AddRect(ImVec2(m * 2, y0 + m * 2), ImVec2(W - m * 2, y1 - m * 2), solid(kGold, 90), rnd * 0.8f, 0, 1.5f);
+    const float len = W * 0.055f, in = m * 1.6f;
+    for (int i = 0; i < 2; ++i) { /* leaf sprigs in the two free lower corners */
+        const float x = i ? W - in : in, dir = i ? -1.f : 1.f, y = y1 - in;
+        for (int k = 0; k < 3; ++k) {
+            const float ang = -kPi * (0.08f + 0.17f * static_cast<float>(k));
+            ThemeLeaf(dl, x, y, i ? kPi - ang : ang, len * (k == 1 ? 1.25f : 1.f), solid(kEmerald, 255),
+                      solid(kGoldLit, 200));
+        }
+        dl->AddCircleFilled(ImVec2(x + dir * len * 0.08f, y - len * 0.08f), len * 0.17f, solid(kGold, 255), 0);
+    }
+}
+
+void ThemeStick(ImDrawList* dl, const JoyGeom& g, bool solid) {
+    const float r = g.outerR;
+    dl->AddCircleFilled(ImVec2(g.cx, g.cy), r, Col(kForestDark, solid ? 240 : 120), 0);
+    dl->AddCircle(ImVec2(g.cx, g.cy), r * 0.70f, Col(kGold, 90), 0, 1.5f);
+    ThemeRing(dl, g.cx, g.cy, r, std::max(4.0f, r * 0.055f), 235);
+    static const PortInput kDirs[4] = { PORT_INPUT_RIGHT, PORT_INPUT_DOWN, PORT_INPUT_LEFT, PORT_INPUT_UP };
+    for (int i = 0; i < 4; ++i) {
+        const float a = kPi * 0.5f * static_cast<float>(i), c = std::cos(a), s = std::sin(a);
+        const bool on = sHeld[kDirs[i]];
+        auto at = [&](float along, float side) {
+            return ImVec2(g.cx + (along * c - side * s) * r, g.cy + (along * s + side * c) * r);
+        };
+        dl->AddTriangleFilled(at(0.90f, 0.f), at(0.76f, 0.09f), at(0.76f, -0.09f),
+                              on ? Col(kGoldLit, 255) : Col(kGold, 170));
+        /* studs between the arrows */
+        const float d = a + kPi * 0.25f;
+        const ImVec2 p(g.cx + std::cos(d) * r, g.cy + std::sin(d) * r);
+        dl->AddCircleFilled(p, r * 0.075f, Col(kGoldDark, 255), 0);
+        dl->AddCircleFilled(p, r * 0.055f, Col(kEmerald, 255), 0);
+    }
+    const float kx = g.cx + sJoyKnobDx, ky = g.cy + sJoyKnobDy, kr = g.knobR;
+    const bool deflect = sJoyKnobDx != 0.f || sJoyKnobDy != 0.f;
+    dl->AddCircleFilled(ImVec2(kx, ky + kr * 0.12f), kr * 1.10f, Col(kInk, 110), 0);
+    ThemeGem(dl, kx, ky, kr, kEmerald, deflect, 245);
+    ThemeRing(dl, kx, ky, kr, std::max(3.0f, kr * 0.10f), 255);
+    /* four-leaf rosette on the knob */
+    for (int i = 0; i < 4; ++i) {
+        ThemeLeaf(dl, kx, ky, kPi * (0.25f + 0.5f * static_cast<float>(i)), kr * 0.52f, Col(kGoldLit, 235),
+                  Col(kGoldDark, 235));
+    }
+}
+
+void ThemeDpad(ImDrawList* dl, const DpadGeom& g, bool solid) {
+    const float h = g.half, t = g.arm * 0.5f, rnd = t * 0.35f;
+    const int a = solid ? 245 : 150;
+    auto arms = [&](float grow, ImU32 col) {
+        dl->AddRectFilled(ImVec2(g.cx - h - grow, g.cy - t - grow), ImVec2(g.cx + h + grow, g.cy + t + grow), col,
+                          rnd + grow);
+        dl->AddRectFilled(ImVec2(g.cx - t - grow, g.cy - h - grow), ImVec2(g.cx + t + grow, g.cy + h + grow), col,
+                          rnd + grow);
+    };
+    const float w = std::max(4.0f, h * 0.05f);
+    arms(w + 2.0f, Col(kGoldDark, a));
+    arms(w, Col(kGold, a));
+    arms(0.f, Col(kForestDark, 255));
+    static const PortInput kDirs[4] = { PORT_INPUT_RIGHT, PORT_INPUT_DOWN, PORT_INPUT_LEFT, PORT_INPUT_UP };
+    for (int i = 0; i < 4; ++i) {
+        const float ang = kPi * 0.5f * static_cast<float>(i), c = std::cos(ang), s = std::sin(ang);
+        auto at = [&](float along, float side) {
+            return ImVec2(g.cx + along * c - side * s, g.cy + along * s + side * c);
+        };
+        const bool on = sHeld[kDirs[i]];
+        if (on) {
+            dl->AddCircleFilled(at(h - t, 0.f), t * 0.85f, Col(kEmerald, 230), 0);
+        }
+        dl->AddTriangleFilled(at(h - t * 0.40f, 0.f), at(h - t * 1.20f, t * 0.50f), at(h - t * 1.20f, -t * 0.50f),
+                              on ? Col(kGoldLit, 255) : Col(kGold, 220));
+    }
+    ThemeGem(dl, g.cx, g.cy, t * 0.62f, kEmerald, false, 245);
+    ThemeRing(dl, g.cx, g.cy, t * 0.62f, std::max(2.5f, t * 0.10f), 255);
+}
+
+void ThemeButton(ImDrawList* dl, const TouchZone& z, bool solid) {
+    const bool held = sHeld[z.input];
+    const int body = solid ? 250 : (held ? 225 : 165);
+    if (z.shape == TouchShape::Stadium) {
+        const SDL_FRect& b = z.bounds;
+        const ImVec2 p0(b.x, b.y), p1(b.x + b.w, b.y + b.h);
+        const float rnd = b.h * 0.5f, t = std::max(2.5f, b.h * 0.07f);
+        dl->AddRectFilled(p0, p1, held ? Col(kEmerald, body) : Col(kForestDark, body), rnd);
+        dl->AddRect(p0, p1, Col(kGoldDark, 235), rnd, 0, t + 2.5f);
+        dl->AddRect(p0, p1, held ? Col(kGoldLit, 255) : Col(kGold, 235), rnd, 0, t);
+        ThemeText(dl, b.x + b.w * 0.5f, b.y + b.h * 0.5f, b.h * 0.50f, z.label, 255);
+        return;
+    }
+    const bool action = z.input == PORT_INPUT_R && Port_TouchControls_RActionAvailable();
+    const Rgb gem = z.input == PORT_INPUT_A ? kEmerald : z.input == PORT_INPUT_B ? kRuby : action ? kAmber : kSapphire;
+    if (action) { /* R has something to do here: talk, read, lift... */
+        dl->AddCircle(ImVec2(z.cx, z.cy), z.radius * 1.13f, Col(kGoldLit, 130), 0, z.radius * 0.10f);
+    }
+    ThemeGem(dl, z.cx, z.cy, z.radius * 0.93f, gem, held, body);
+    ThemeRing(dl, z.cx, z.cy, z.radius * 0.93f, std::max(3.0f, z.radius * 0.09f), held ? 255 : 235);
+    ThemeText(dl, z.cx, z.cy, z.radius * 0.95f, z.label, 255);
+}
+
+void ThemeSettings(ImDrawList* dl, const SettingsBtnGeom& g, bool solid) {
+    dl->AddCircleFilled(ImVec2(g.cx, g.cy), g.r, Col(kForestDark, solid ? 250 : 150), 0);
+    ThemeRing(dl, g.cx, g.cy, g.r, std::max(2.5f, g.r * 0.10f), 235);
+    for (int i = -1; i <= 1; ++i) {
+        const float y = g.cy + static_cast<float>(i) * g.r * 0.33f, hw = g.r * 0.46f;
+        dl->AddLine(ImVec2(g.cx - hw, y), ImVec2(g.cx + hw, y), Col(kCream, 240), std::max(2.5f, g.r * 0.12f));
+    }
+}
+
 } // namespace
+
+extern "C" void Port_TouchControls_RenderImGui(int windowWidth, int windowHeight) {
+    if (windowWidth <= 0 || windowHeight <= 0) {
+        return;
+    }
+    Port_Handheld_NoteGameFrame();
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    Band band;
+    const bool split = SplitBand(&band);
+    if (split) { /* the band is there with or without controls in it */
+        ThemeBand(dl, windowWidth, band);
+    }
+    Port_TouchControls_NotifyRenderSize(windowWidth, windowHeight);
+    if (!Port_Config_GetTouchControls()) {
+        return; /* nothing drawn, and no UpdateHeldState: nothing may be held */
+    }
+    UpdateHeldState();
+    if (!sVisible) {
+        return;
+    }
+    if (IsDpadScheme()) {
+        ThemeDpad(dl, BuildDpadGeom(windowWidth, windowHeight), split);
+    } else {
+        ThemeStick(dl, LiveJoyGeom(windowWidth, windowHeight), split);
+    }
+    for (const TouchZone& z : BuildButtonZones(windowWidth, windowHeight)) {
+        ThemeButton(dl, z, split);
+    }
+    ThemeSettings(dl, BuildSettingsBtnGeom(windowWidth, windowHeight), split);
+}
 
 extern "C" void Port_TouchControls_NotifyRenderSize(int width, int height) {
     if (width > 0 && height > 0) {
@@ -701,9 +997,24 @@ extern "C" void Port_TouchControls_HandleEvent(const SDL_Event* event) {
     if (event == nullptr) {
         return;
     }
+    if (!Port_Config_GetTouchControls()) {
+        /* Switched off: the whole overlay goes, settings button included, and
+         * it claims nothing — a tap on the game is just a tap on the game.
+         * The way back is the panel's own settings tab, which turns this
+         * switch on again and brings the button with it, so there is no
+         * state you can strand yourself in. Anything held when the switch
+         * flipped is released here; it would otherwise stay latched with
+         * nothing left to release it. */
+        if (std::any_of(sHeld.begin(), sHeld.end(), [](bool h) { return h; })) {
+            sTouches.clear();
+            sHeld.fill(false);
+            ClearJoystick();
+        }
+        return;
+    }
 
     if (event->type == SDL_EVENT_FINGER_DOWN) {
-        sVisible = true;
+        sVisible = true; /* a finger on the glass outranks a phantom gamepad */
         const int64_t fid = static_cast<int64_t>(event->tfinger.fingerID);
         const float x = event->tfinger.x * static_cast<float>(sLastWindowW);
         const float y = event->tfinger.y * static_cast<float>(sLastWindowH);
@@ -748,11 +1059,17 @@ extern "C" void Port_TouchControls_SetGamepadAvailable(bool available) {
 }
 
 extern "C" bool Port_TouchControls_InputPressed(PortInput input) {
+    if (!Port_Config_GetTouchControls()) {
+        return false;
+    }
     return input >= 0 && input < PORT_INPUT_COUNT && sHeld[input];
 }
 
 extern "C" void Port_TouchControls_Render(SDL_Renderer* renderer, int windowWidth, int windowHeight) {
     Port_TouchControls_NotifyRenderSize(windowWidth, windowHeight);
+    if (!Port_Config_GetTouchControls()) {
+        return; /* nothing drawn, and no UpdateHeldState: nothing may be held */
+    }
     UpdateHeldState();
     if (!renderer || !sVisible) {
         return;
@@ -767,110 +1084,6 @@ extern "C" void Port_TouchControls_Render(SDL_Renderer* renderer, int windowWidt
         DrawButtonZone(renderer, z);
     }
     DrawSettingsButton(renderer, windowWidth, windowHeight);
-}
-
-static void DrawImGuiStadium(ImDrawList* dl, const SDL_FRect& b, ImU32 fill, ImU32 stroke) {
-    const float rounding = b.h * 0.5f;
-    const ImVec2 p0(b.x, b.y);
-    const ImVec2 p1(b.x + b.w, b.y + b.h);
-    dl->AddRectFilled(p0, p1, fill, rounding, ImDrawFlags_RoundCornersAll);
-    dl->AddRect(p0, p1, stroke, rounding, ImDrawFlags_RoundCornersAll, 1.5f);
-}
-
-extern "C" void Port_TouchControls_RenderImGui(int windowWidth, int windowHeight) {
-    Port_TouchControls_NotifyRenderSize(windowWidth, windowHeight);
-    UpdateHeldState();
-    if (!sVisible || windowWidth <= 0 || windowHeight <= 0) {
-        return;
-    }
-    ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    if (!dl) {
-        return;
-    }
-
-    if (IsDpadScheme()) {
-        const DpadGeom g = BuildDpadGeom(windowWidth, windowHeight);
-        const float thick = g.arm;
-        const float half = g.half;
-        auto drawArm = [&](float x0, float y0, float x1, float y1, bool held) {
-            dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(88, 92, 98, A(held ? 125 : 80)));
-            dl->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(118, 122, 130, A(held ? 110 : 80)));
-        };
-        drawArm(g.cx - half, g.cy - thick * 0.5f, g.cx + half, g.cy + thick * 0.5f,
-                sHeld[PORT_INPUT_LEFT] || sHeld[PORT_INPUT_RIGHT]);
-        drawArm(g.cx - thick * 0.5f, g.cy - half, g.cx + thick * 0.5f, g.cy + half,
-                sHeld[PORT_INPUT_UP] || sHeld[PORT_INPUT_DOWN]);
-
-        const ImU32 hotCol = IM_COL32(96, 220, 160, A(150));
-        if (sHeld[PORT_INPUT_UP])
-            dl->AddRectFilled(ImVec2(g.cx - thick * 0.5f, g.cy - half), ImVec2(g.cx + thick * 0.5f, g.cy - thick * 0.5f), hotCol);
-        if (sHeld[PORT_INPUT_DOWN])
-            dl->AddRectFilled(ImVec2(g.cx - thick * 0.5f, g.cy + thick * 0.5f), ImVec2(g.cx + thick * 0.5f, g.cy + half), hotCol);
-        if (sHeld[PORT_INPUT_LEFT])
-            dl->AddRectFilled(ImVec2(g.cx - half, g.cy - thick * 0.5f), ImVec2(g.cx - thick * 0.5f, g.cy + thick * 0.5f), hotCol);
-        if (sHeld[PORT_INPUT_RIGHT])
-            dl->AddRectFilled(ImVec2(g.cx + thick * 0.5f, g.cy - thick * 0.5f), ImVec2(g.cx + half, g.cy + thick * 0.5f), hotCol);
-
-        const float aw = thick * 0.23f;
-        auto drawTri = [&](float cx, float cy, int dir, bool held) {
-            const ImU32 col = IM_COL32(232, 236, 242, A(held ? 240 : 200));
-            if (dir == 0)
-                dl->AddTriangleFilled(ImVec2(cx, cy - aw), ImVec2(cx - aw, cy + aw), ImVec2(cx + aw, cy + aw), col);
-            else if (dir == 2)
-                dl->AddTriangleFilled(ImVec2(cx, cy + aw), ImVec2(cx - aw, cy - aw), ImVec2(cx + aw, cy - aw), col);
-            else if (dir == 1)
-                dl->AddTriangleFilled(ImVec2(cx + aw, cy), ImVec2(cx - aw, cy - aw), ImVec2(cx - aw, cy + aw), col);
-            else
-                dl->AddTriangleFilled(ImVec2(cx - aw, cy), ImVec2(cx + aw, cy - aw), ImVec2(cx + aw, cy + aw), col);
-        };
-        drawTri(g.cx, g.cy - half + thick * 0.5f, 0, sHeld[PORT_INPUT_UP]);
-        drawTri(g.cx + half - thick * 0.5f, g.cy, 1, sHeld[PORT_INPUT_RIGHT]);
-        drawTri(g.cx, g.cy + half - thick * 0.5f, 2, sHeld[PORT_INPUT_DOWN]);
-        drawTri(g.cx - half + thick * 0.5f, g.cy, 3, sHeld[PORT_INPUT_LEFT]);
-    } else {
-        const JoyGeom g = LiveJoyGeom(windowWidth, windowHeight);
-        dl->AddCircleFilled(ImVec2(g.cx, g.cy), g.outerR, IM_COL32(88, 92, 98, A(sJoyFloating ? 92 : 78)), 40);
-        dl->AddCircle(ImVec2(g.cx, g.cy), g.outerR - 0.5f, IM_COL32(118, 122, 130, A(sJoyFloating ? 115 : 95)), 40, 1.5f);
-        const float kx = g.cx + sJoyKnobDx;
-        const float ky = g.cy + sJoyKnobDy;
-        const bool deflect = (sJoyKnobDx != 0.f || sJoyKnobDy != 0.f);
-        dl->AddCircleFilled(ImVec2(kx, ky), g.knobR, IM_COL32(96, 100, 108, A(deflect ? 125 : 92)), 32);
-        dl->AddCircle(ImVec2(kx, ky), g.knobR - 0.5f, IM_COL32(120, 124, 132, A(deflect ? 105 : 88)), 32, 1.5f);
-    }
-
-    for (const TouchZone& z : BuildButtonZones(windowWidth, windowHeight)) {
-        const bool held = sHeld[z.input];
-        const ImVec2 ts = ImGui::CalcTextSize(z.label);
-        if (z.shape == TouchShape::Stadium) {
-            DrawImGuiStadium(dl, z.bounds, IM_COL32(88, 92, 98, A(held ? 120 : 85)),
-                             IM_COL32(118, 122, 130, A(held ? 102 : 78)));
-            dl->AddText(ImVec2(z.bounds.x + (z.bounds.w - ts.x) * 0.5f, z.bounds.y + (z.bounds.h - ts.y) * 0.5f),
-                        IM_COL32(232, 236, 242, A(held ? 240 : 205)), z.label);
-        } else {
-            const bool glow = (z.input == PORT_INPUT_R) && Port_TouchControls_RActionAvailable();
-            if (glow) {
-                dl->AddCircleFilled(ImVec2(z.cx, z.cy), z.radius, IM_COL32(66, 150, 104, A(held ? 125 : 110)), 40);
-                dl->AddCircle(ImVec2(z.cx, z.cy), z.radius - 0.5f, IM_COL32(96, 220, 160, A(held ? 160 : 130)), 40, 2.0f);
-            } else {
-                dl->AddCircleFilled(ImVec2(z.cx, z.cy), z.radius, IM_COL32(88, 92, 98, A(held ? 125 : 88)), 40);
-                dl->AddCircle(ImVec2(z.cx, z.cy), z.radius - 0.5f, IM_COL32(118, 122, 130, A(held ? 105 : 82)), 40, 1.5f);
-            }
-            dl->AddText(ImVec2(z.cx - ts.x * 0.5f, z.cy - ts.y * 0.5f),
-                        IM_COL32(232, 236, 242, A(held ? 240 : 205)), z.label);
-        }
-    }
-
-    const SettingsBtnGeom sg = BuildSettingsBtnGeom(windowWidth, windowHeight);
-    dl->AddCircleFilled(ImVec2(sg.cx, sg.cy), sg.r, IM_COL32(88, 92, 98, A(95)), 32);
-    dl->AddCircle(ImVec2(sg.cx, sg.cy), sg.r - 0.5f, IM_COL32(118, 122, 130, A(115)), 32, 1.5f);
-    const float lineW = sg.r * 1.05f;
-    const float lineH = std::max(2.5f, sg.r * 0.13f);
-    const float spacing = sg.r * 0.33f;
-    for (int i = -1; i <= 1; ++i) {
-        const float y0 = sg.cy + static_cast<float>(i) * spacing - lineH * 0.5f;
-        dl->AddRectFilled(ImVec2(sg.cx - lineW * 0.5f, y0), ImVec2(sg.cx + lineW * 0.5f, y0 + lineH),
-                          IM_COL32(232, 236, 242, A(225)));
-    }
 }
 
 extern "C" bool Port_TouchControls_ConsumeSettingsRequest(void) {

@@ -7,6 +7,7 @@
 #include "player.h"
 #ifdef PC_PORT
 #include "port_debug_verbose.h"
+#include "port_runtime_config.h"
 #endif
 #include "area.h"
 #include "asm.h"
@@ -304,6 +305,15 @@ static Entity* gSleepBubbleEntity = NULL;
 
 bool32 CheckInitPauseMenu(void) {
     u32 framestate;
+#ifdef PC_PORT
+    /* Issue #14: the player can switch the in-game pause menu off entirely
+     * so Start stays inert during play. Checked before every other gate so
+     * the stock blocked-reason logging below stays about the game's own
+     * conditions rather than this preference. */
+    if (!Port_Config_GamePauseMenuEnabled()) {
+        return FALSE;
+    }
+#endif
     if (((gInput.newKeys & START_BUTTON) == 0 || gFadeControl.active || gPauseMenuOptions.disabled ||
          (gMessage.state & MESSAGE_ACTIVE) || gSave.stats.health == 0 || !gSave.inventory[0] ||
          gPlayerState.controlMode != 0 || gPriorityHandler.priority_timer != 0)) {
@@ -331,6 +341,34 @@ bool32 CheckInitPauseMenu(void) {
     InitPauseMenu();
     return TRUE;
 }
+
+#ifdef PC_PORT
+/* TRUE when the stock game would let the player open the pause menu and save
+ * right now. Same gates as CheckInitPauseMenu, minus the Start press and the
+ * "Start menu off" preference. Used by the autosave-to-file path so it never
+ * writes mid-cutscene, mid-transition or while Link is dying. */
+bool32 Port_CanSaveToFile(void) {
+    u32 framestate;
+    if (gMain.task != TASK_GAME || gMain.state != GAMETASK_MAIN || gMain.substate != GAMEMAIN_UPDATE) {
+        return FALSE;
+    }
+    if (gFadeControl.active || gPauseMenuOptions.disabled || (gMessage.state & MESSAGE_ACTIVE) ||
+        gSave.stats.health == 0 || !gSave.inventory[0] || gPlayerState.controlMode != 0 ||
+        gPriorityHandler.priority_timer != 0) {
+        return FALSE;
+    }
+    framestate = gPlayerState.framestate == PL_STATE_IDLE ? gPlayerState.framestate_last : gPlayerState.framestate;
+    switch (framestate) {
+        case PL_STATE_DIE:
+        case PL_STATE_TALKEZLO:
+        case PL_STATE_ITEMGET:
+        case PL_STATE_DROWN:
+        case PL_STATE_STAIRS:
+            return FALSE;
+    }
+    return TRUE;
+}
+#endif
 
 void DoPlayerAction(PlayerEntity* this) {
 #ifdef PC_PORT

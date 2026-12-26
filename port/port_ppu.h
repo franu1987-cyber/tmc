@@ -84,6 +84,8 @@ void Port_PPU_Shutdown(void);
 int Port_PPU_EdgeFill(uint8_t* r, uint8_t* g, uint8_t* b);
 
 void Port_OpenInGameSettingsModal(void);
+bool Port_PPU_SmoothingEnabled(void);
+void Port_PPU_SetSmoothing(bool on);
 bool Port_InGameSettingsModalIsOpen(void);
 
 #ifdef __cplusplus

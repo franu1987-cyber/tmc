@@ -13,6 +13,7 @@
  * `--gpu_renderer=y` is set.
  */
 
+#include "port_handheld.h"
 #include "port_gpu_renderer.h"
 #include "port_imgui_menu.h"
 #include "port_runtime_config.h"
@@ -840,7 +841,12 @@ extern "C" bool Port_GPU_PresentFrame(const uint32_t* fb, int fb_w, int fb_h, in
                 break;
         }
         const int w = (int)swap_w;
-        const int h = (int)swap_h;
+        /* One-screen phones: fit inside the game band (port_handheld.h). */
+        int bandTop = 0;
+        int h = (int)swap_h;
+        if (Port_Handheld_GetGameBand(&bandTop, &h) && mode == PORT_ASPECT_NATIVE_3_2) {
+            aspH = h;
+        }
 
         if (w * aspH >= h * aspW) {
             stageH = h;
@@ -850,7 +856,7 @@ extern "C" bool Port_GPU_PresentFrame(const uint32_t* fb, int fb_w, int fb_h, in
             stageH = (w * aspH) / aspW;
         }
         stageX = (w - stageW) / 2;
-        stageY = (h - stageH) / 2;
+        stageY = bandTop + (h - stageH) / 2;
 
         if (stageW * FH >= stageH * FW) {
             frameH = stageH;
