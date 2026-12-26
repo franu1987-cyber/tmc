@@ -1,116 +1,91 @@
-# Minish Cap — Dual Screen
+# Bosque Picori
 
-A dual-screen mod of *The Legend of Zelda: The Minish Cap* for the AYN Thor.
-The handheld's bottom panel becomes a live map, quest status and touch
-inventory, so the top screen can be nothing but the game.
+**The Legend of Zelda: The Minish Cap en tu teléfono Android, con doble pantalla en una sola y menús en español.**
 
-The dual-screen mod was made with the help of Claude Code and opencode.
+Bosque Picori es un proyecto de aficionados, gratuito y de código abierto. Está hecho sobre [Project Picori](https://github.com/999sian/tmc) y la versión de doble pantalla de [samyost1/tmc-android](https://github.com/samyost1/tmc-android).
 
-![](https://github.com/samyost1/tmc-android/releases/download/v1.0/showcase.png)
+> **No incluye el juego.** Necesitas tu propia copia de Minish Cap en formato `.gba`. No pidas ni subas ROMs aquí.
 
-Everything on the panel is decoded from your own ROM as the game runs — the
-map artwork, the menu chrome, the item icons, the font. No game data is stored
-in this repository.
+<img src="docs/bosque-picori.png" width="300" alt="Vista previa: el juego arriba, el panel de objetos en medio y la cruceta con los botones abajo">
 
-## What's on the panel
+*Vista previa hecha sin ROM: en el teléfono, el juego y los iconos del panel salen de tu propia copia.*
 
-- **Map** — Hyrule with a follow cam. ZOOM steps out to the whole kingdom;
-  tap a region to open the game's own enlarged map of it. Windcrest warps
-  show as pins.
-- **Dungeon** — the real automap: floor plaques, explored rooms, Link's
-  position, and the small-key count beside your rupees.
-- **Quest** — the pause menu's quest screen, reflowed for a square panel. Tap
-  the kinstone bag or the technique scroll to open those lists.
-- **Items** — tap a ring to arm it, then tap an item to equip that slot.
-- **Settings** — hide the top HUD (the panel takes over your vitals), true
-  widescreen, and the port-wide toggles the desktop build puts behind F8.
+## Qué tiene
 
-## Install
+- **Doble pantalla en un solo teléfono.** El juego va arriba, el panel en medio y los controles abajo.
+- **Panel táctil.** Mapa, misión, objetos y ajustes. Toca un objeto para ponerlo en A o mantenlo pulsado para ponerlo en B.
+- **Botón GUARDAR.** Guarda tu partida sin abrir el menú de pausa.
+- **Cruceta fija de estilo portátil**, o joystick si lo prefieres.
+- **Menús en español.** Algunos nombres técnicos siguen en inglés.
+- **Gráficos HD opcionales.** Suavizan los dibujos y las letras originales.
+- **Sonido ajustable** para parlante, audífonos o la mezcla original.
+- **Autoguardado** mientras juegas y al salir de la app.
 
-1. Download the APK from the [Releases page](https://github.com/samyost1/tmc-android/releases)
-   and install it. It is debug-signed, so Android will warn about an unknown
-   developer.
-2. Put your own `baserom.gba` (USA, SHA-1 `b4bd50e4131b027c334547b4524e2dbbd4227130`)
-   in `Android/data/dev.picori.tmc/files/` on internal storage.
-3. Launch. The panel appears on the second display automatically.
+En dispositivos con dos pantallas, como la AYN Thor, el panel sale en la segunda pantalla.
 
-Built for the Thor, but it is a plain Android `Presentation` — any device with
-a second display will do.
+## Qué ROM usar
 
-## ROM regions
+| ROM | Menús de la app | Historia y diálogos |
+|---|---|---|
+| Europea | Español | Español, inglés, francés, alemán o italiano |
+| USA | Español | Solo inglés |
 
-The native port detects the region from the ROM header and switches its data
-tables at runtime, so the released USA APK also **loads** a EU (`BZMP`, SHA-1
-`cff199b36ff173fb6faf152653d1bccf87c26fb7`) or JP (`BZMJ`) ROM — name it
-`baserom_eu.gba` / `baserom_jp.gba` or just `baserom.gba`.
+La app reconoce la ROM por su contenido, así que el nombre del archivo no importa.
 
-It is not the same as a EU *build*, though. Each APK is compiled against one
-region's baseline: the blob-offset headers in `build/<region>/assets/` and the
-region `#ifdef`s in `src/` that have not yet been converted to the port's
-runtime `REGION_IS_*` form. On a baseline mismatch those compile-time sites
-keep following the baseline region, so a USA APK running a EU ROM is a hybrid —
-expect region-specific text, menu graphics and RNG to be off. The port logs
-which combination it is on startup:
+## Cómo instalarlo
 
-```
-$ adb logcat -s tmc | grep 'Region baseline'
-Region baseline: build=USA rom=EU (MISMATCH). ...
-```
+1. Inicia sesión en GitHub. Hace falta para descargar.
+2. Abre [las compilaciones de Bosque Picori](https://github.com/franu1987-cyber/tmc/actions/workflows/ci.yaml?query=branch%3Abosque-picori+is%3Asuccess) y entra en la más reciente.
+3. En **Artifacts**, descarga el archivo `tmc-multi-android-...`.
+4. Extrae el ZIP e instala el `.apk`. Android puede avisar de que el desarrollador es desconocido.
+5. Abre la app, toca **Elegir ROM...** y selecciona tu archivo `.gba`. La primera vez tarda alrededor de un minuto.
 
-For a faithful EU port, build the EU APK (below). JP additionally needs the
-data tables described in `docs/JP_PORT_ENABLEMENT.md`.
+Las descargas caducan con el tiempo. Si no queda ninguna, hay que volver a compilar.
 
-## Build from source
+**Al actualizar**, instala el APK nuevo encima del anterior para conservar la partida. Si desinstalas la app, la partida se borra.
 
-Needs the Android SDK and NDK r26. Build the native library for both ABIs,
-then package:
+**Sobre la seguridad:** la clave que firma los APK está en este repositorio público. Permite actualizar sin perder la partida, pero no demuestra quién hizo un APK. Instala solo los que descargues de aquí.
+
+## Problemas conocidos
+
+- El proyecto está en pruebas y puede tener fallos.
+- El menú de pausa del propio juego no es táctil; usa la cruceta y los botones.
+- **GUARDAR** no funciona durante escenas, diálogos o con la pausa abierta. Al cargar, continúas desde la última sala a la que entraste.
+- Los gráficos HD pueden ir más lentos en teléfonos modestos. Se apagan en Ajustes.
+
+Si encuentras un fallo, incluye el modelo de tu teléfono, la región de tu ROM y una captura.
+
+## Compilarlo
+
+En tu copia del repositorio, abre **Actions → CI Build → Run workflow**, elige la rama `bosque-picori` y la plataforma `android`.
+
+Para compilar en tu computadora necesitas el SDK de Android, el NDK r26 y [xmake](https://xmake.io):
 
 ```sh
+git submodule update --init --recursive
 for abi in arm64-v8a x86_64; do
   xmake f -y -p android -a $abi --ndk=$ANDROID_NDK_HOME \
-      --game_version=USA --gpu_renderer=y --widescreen_width=384
-  xmake -y
+      --game_version=USA --widescreen_width=384
+  xmake build -y tmc_pc
 done
 cd android && ./gradlew assembleRelease
 ```
 
-`--widescreen_width=384` is what compiles the wide render paths in; without it
-the WIDESCREEN row is hidden because the setting would have nothing to switch.
-The APK lands in `android/app/build/outputs/apk/release/`.
+El APK queda en `android/app/build/outputs/apk/release/`.
 
-Swap `--game_version=USA` for `--game_version=EU` to build the EU APK; the
-tracked `build/EU/assets/*_offsets.h` mean that is the only change needed. For a
-region with no tracked headers (JP, the demos) generate them on the host first —
-the Android toolchain cannot produce them, since `asset_processor` has to *run*
-on your machine:
+## Créditos
 
-```sh
-xmake f -P . -y -p linux                     # your host platform
-xmake build -P . -y asset_processor
-tools/bin/asset_processor extract JP build/JP/assets
-```
+Este proyecto existe gracias al trabajo de otras personas:
 
-The build does this for you when it can and otherwise stops with these
-instructions, rather than failing on a missing `assets/map_offsets.h`.
+- [Project Picori](https://github.com/999sian/tmc), de 999sian y colaboradores: el port nativo del juego.
+- [samyost1/tmc-android](https://github.com/samyost1/tmc-android): el panel de la segunda pantalla.
+- [Raekwon1603/tmc-android](https://github.com/Raekwon1603/tmc-android): la base para Android y la segunda pantalla.
+- [zeldaret/tmc](https://github.com/zeldaret/tmc): la descompilación en la que se apoya todo.
 
-For the desktop port, see [`INSTALL.md`](INSTALL.md).
+Los cambios de Bosque Picori se hicieron con ayuda de Claude, una inteligencia artificial de Anthropic.
 
-## Built on
+## Licencia y aviso
 
-- [Project Picori](https://github.com/999sian/tmc) — the native Minish Cap
-  port this mod extends (SDL3, software PPU, agbplay audio).
-- [Raekwon1603/tmc-android](https://github.com/Raekwon1603/tmc-android) — the
-  Android packaging and second-screen scaffold this forked from.
-- [zeldaret/tmc](https://github.com/zeldaret/tmc) — the decompilation
-  underneath all of it.
+El código se distribuye bajo GPL-3.0; consulta [`LICENSE`](LICENSE). Los componentes de terceros conservan sus licencias, indicadas en [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md).
 
-## License
-
-GPL-3.0 — see [`LICENSE`](LICENSE). Bundled and linked third-party components
-keep their own GPL-compatible licenses, listed in
-[`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md); notably agbplay is
-LGPL-3.0 and is not relicensed by being linked here.
-
-This builds on a decompilation of a copyrighted game. All Nintendo
-intellectual property remains Nintendo's, and a legitimately-owned ROM is
-required to play.
+Bosque Picori no es un producto oficial y no está afiliado a Nintendo ni respaldado por ella. The Legend of Zelda y The Minish Cap son propiedad de Nintendo.
