@@ -58,6 +58,8 @@
 #include "save.h"   /* gSaveHeader */
 #include "port_ppu.h"
 #include "port_runtime_config.h"
+#include "port_file_save.h"
+#include "port_audio.h"
 #include "port_widescreen.h" /* PORT_VIEW_WIDTH: whether this build has a wide path at all */
 
 #include <math.h>
@@ -137,6 +139,7 @@ enum {
     SS_ACT_RING,
     SS_ACT_PLAQUE,
     SS_ACT_SETTING,
+    SS_ACT_SAVE,
     SS_ACT_MAP,
     SS_ACT_MAPVIEW,
     SS_ACT_MAPZOOM,
@@ -166,6 +169,7 @@ enum {
     SS_SET_START_MENU,    /* game_pause_menu: Start opens the stock menu (issue #14) */
     SS_SET_PORT_MENU,     /* action row: opens the F8 port menu (issue #10) */
     SS_SET_HD_GRAPHICS,   /* upscale_method + hd_dialogue */
+    SS_SET_SOUND,         /* audio_profile: cycles PORT_AUDIO_PROFILE_* */
     SS_SET_LANGUAGE,      /* preferred_language; menus only outside the European ROM */
     SS_SET_AUTOSAVE_FILE, /* autosave_to_file: autosave writes the save file too (issue #20) */
     SS_SET_COUNT
@@ -613,7 +617,10 @@ static const char* PanelWord(const char* str) {
         { "SWAP SCREENS", "CAMBIAR PANTALLAS" }, { "MAP FOG", "NIEBLA DEL MAPA" },
         { "START MENU", "MENU CON START" }, { "PORT MENU", "MAS OPCIONES" },
         { "AUTOSAVE TO FILE", "GUARDAR PARTIDA" }, { "HD GRAPHICS", "GRAFICOS HD" },
-        { "LANGUAGE", "IDIOMA" },
+        { "LANGUAGE", "IDIOMA" }, { "SOUND", "SONIDO" }, { "ORIGINAL", "ORIGINAL" },
+        { "SPEAKER", "PARLANTE" }, { "PHONES", "AUDIFONO" },
+        { "SAVE", "GUARDAR" }, { "SAVING", "GUARDANDO" }, { "SAVED", "GUARDADO" }, { "NOT NOW", "AHORA NO" },
+        { "TAP FOR A   HOLD FOR B", "TOCA PARA A   MANTEN PARA B" },
         { "ON", "SI" }, { "OFF", "NO" }, { "SHOW", "VER" }, { "HIDE", "OCULTAR" }, { "OPEN", "ABRIR" },
         { "RESTART", "REINICIA" }, { "PATTERN", "DIBUJOS" }, { "CREAM", "CREMA" }, { "DARK", "OSCURO" },
         { "DIM", "TENUE" }, { "STONE", "PIEDRA" }, { "SLATE", "PIZARRA" }, { "NAVY", "MARINO" },
@@ -1523,7 +1530,13 @@ static void PaintItemsPanel(const SSurf* s, const SecondScreenSnapshot* snap, Ta
     int32_t hms = (int32_t)(2.4f * u);
     if (hms < 1) hms = 1;
     DrawPanelHeaderChip(s, (rx0 + rx1) / 2.0f, iy0, "ITEMS", hms, u);
-    iy0 += MENU_TEXT_BOX * hms + 32 * u;
+    iy0 += MENU_TEXT_BOX * hms + 28 * u;
+    {
+        int32_t lms = (int32_t)(1.5f * u);
+        if (lms < 1) lms = 1;
+        MenuTextCentered(s, "TAP FOR A   HOLD FOR B", (rx0 + rx1) / 2.0f, iy0 + MENU_TEXT_BOX * lms / 2.0f, lms, SS_TEXT_INK);
+        iy0 += MENU_TEXT_BOX * lms + 8 * u;
+    }
 
     const int cols = 4, rows = 4;
     int32_t cellW = (int32_t)(ix1 - ix0) / cols;
@@ -1836,7 +1849,7 @@ static const char* const kSettingLabels[SS_SET_COUNT] = {
     "WINDCREST PINS",    "FLOOR AUTO RETURN", "MASTER VOLUME",  "AUTOSAVE",
     "COLOR CORRECTION",  "SHOW FPS",          "HOLD TO ADVANCE TEXT",
     "PANEL BACKDROP",    "SWAP SCREENS",     "MAP FOG",        "START MENU",
-    "PORT MENU",         "HD GRAPHICS",      "LANGUAGE",       "AUTOSAVE TO FILE",
+    "PORT MENU",         "HD GRAPHICS",      "SOUND",          "LANGUAGE",       "AUTOSAVE TO FILE",
 };
 
 /* The widest value word any row can show. Every row's value chip is cut to
@@ -1844,7 +1857,7 @@ static const char* const kSettingLabels[SS_SET_COUNT] = {
  * words joined the set; the swap row's "RESTART" is the same width). Keep
  * new value words no longer than this — the label beside it is what gives
  * up the space. */
-#define SS_SET_WIDEST_VALUE (PanelIsSpanish() ? "REINICIA" : "PATTERN")
+#define SS_SET_WIDEST_VALUE (PanelIsSpanish() ? "PARLANTE" : "ORIGINAL")
 
 /* Value words of the PANEL BACKDROP row, indexed by SS_BACKDROP_*. The
  * default reads PATTERN rather than "PARCHMENT" because what actually
@@ -1887,8 +1900,9 @@ static int VisibleSettingRows(uint8_t* out) {
     /* The two a new player looks for lead the list. */
     out[n++] = SS_SET_LANGUAGE;
     out[n++] = SS_SET_HD_GRAPHICS;
+    out[n++] = SS_SET_SOUND;
     for (int i = 0; i < SS_SET_COUNT; i++) {
-        if (i == SS_SET_LANGUAGE || i == SS_SET_HD_GRAPHICS) {
+        if (i == SS_SET_LANGUAGE || i == SS_SET_HD_GRAPHICS || i == SS_SET_SOUND) {
             continue;
         }
         if (i == SS_SET_WIDESCREEN && PORT_VIEW_WIDTH <= 240) {
@@ -1935,6 +1949,12 @@ static int GetSettingState(int row, char* out, int outCap) {
         }
         case SS_SET_AUTOSAVE: on = Port_QuickSave_AutoEnabled() != 0; break;
         case SS_SET_HD_GRAPHICS: on = Port_PPU_SmoothingEnabled(); break;
+        case SS_SET_SOUND: {
+            static const char* const kSoundWords[PORT_AUDIO_PROFILE_COUNT] = { "ORIGINAL", "SPEAKER", "PHONES" };
+            const int profile = Port_Audio_GetProfile();
+            snprintf(out, (size_t)outCap, "%s", kSoundWords[profile]);
+            return profile != PORT_AUDIO_PROFILE_ORIGINAL;
+        }
         case SS_SET_LANGUAGE:
             snprintf(out, (size_t)outCap, "%s", kLanguageWords[PanelLanguage()]);
             return 0;
@@ -2351,10 +2371,27 @@ static void PaintSidebar(const SSurf* s, const SecondScreenSnapshot* snap, Targe
     float chipPad = 8 * chipTs + 4 * u;
     float chipH = chipRows * 16 * ik + (chipRows - 1) * 6 * u + 2 * chipPad;
     float chipY = y + h - chipH;
-    Port_SecondScreenTheme_DrawWell(s->px, s->w, s->h, s->stride, (int32_t)x, (int32_t)chipY, (int32_t)w,
+    const float counterY = chipY;
+    /* SAVE sits on top of the counters, so it is on every tab. */
+    {
+        static const char* const kSaveWords[] = { "SAVE", "SAVING", "SAVING", "SAVED", "NOT NOW", "ERROR" };
+        const int state = Port_QuickSave_FileSaveState();
+        const float bh = 66 * u;
+        int32_t ms = (int32_t)(2.4f * u);
+        if (ms < 1) ms = 1;
+        while (ms > 1 && MenuTextWidth(kSaveWords[state], ms) > w - 20 * u) ms--;
+        int32_t cts = (int32_t)(bh / 24.0f);
+        if (cts < 1) cts = 1;
+        chipY -= bh + 8 * u;
+        Port_SecondScreenTheme_DrawChip(s->px, s->w, s->h, s->stride, (int32_t)x, (int32_t)chipY, (int32_t)w,
+                                        (int32_t)bh, cts, state == PORT_FILE_SAVE_IDLE ? SS_CHIP_RED : SS_CHIP_DARK);
+        MenuTextCentered(s, kSaveWords[state], x + w / 2, chipY + bh / 2, ms, SS_TEXT_WHITE);
+        AddTarget(tl, x, chipY, x + w, chipY + bh, SS_ACT_SAVE, 0);
+    }
+    Port_SecondScreenTheme_DrawWell(s->px, s->w, s->h, s->stride, (int32_t)x, (int32_t)counterY, (int32_t)w,
                                     (int32_t)chipH, chipTs);
     {
-        float ry = chipY + chipPad;
+        float ry = counterY + chipPad;
         float ixl = x + chipPad;
         float ixr = x + w - chipPad;
         float dy = (16 * ik - 16 * ck) / 2.0f; /* digits centered on the icon row */
@@ -2650,6 +2687,9 @@ void Port_SecondScreen_OnTap(int x, int y, int longPress) {
             }
             UI_UNLOCK();
             break;
+        case SS_ACT_SAVE:
+            Port_QuickSave_RequestFileSave();
+            break;
         case SS_ACT_SETTING_SCROLL: {
             /* Page by whole screens. The paint pass clamps against the row
              * count it actually laid out, so stepping by a generous amount
@@ -2733,6 +2773,9 @@ void Port_SecondScreen_OnTap(int x, int y, int longPress) {
                     Port_Config_SetHdDialogue(on);
                     break;
                 }
+                case SS_SET_SOUND:
+                    Port_Config_SetAudioProfile((Port_Audio_GetProfile() + 1) % PORT_AUDIO_PROFILE_COUNT);
+                    break;
                 case SS_SET_LANGUAGE:
                     /* The game thread applies a changed preference on its
                      * next frame (Port_ApplyLanguage). Preferences run

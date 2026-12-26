@@ -68,6 +68,8 @@ void Port_Config_SetSecondScreenMapFog(bool enabled);
 /* The port's own menus and the panel are shown in Spanish: chosen as the
  * language, or the phone's when none is. Independent of what the ROM has. */
 bool Port_Config_UiSpanish(void);
+int Port_Config_GetAudioProfile(void);
+void Port_Config_SetAudioProfile(int profile); /* persists and applies; PORT_AUDIO_PROFILE_* */
 bool Port_Config_GetAutosaveToFile(void);
 void Port_Config_SetAutosaveToFile(bool enabled);
 

@@ -7,6 +7,10 @@
 #include <SDL3/SDL.h>
 #endif
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 bool Port_Audio_Init(void);
 void Port_Audio_Shutdown(void);
 void Port_Audio_Reset(void);
@@ -27,6 +31,16 @@ bool Port_Audio_IsGbaAccurate(void);
 /* Mid/side stereo-widen gain (enhanced path only). Range [1.00, 1.50];
  * 1.00 = mono image, 1.20 = shipped default. Mid is never scaled, so mono
  * fold-down is unchanged at any value. */
+/* Tone shaping for what the game is heard through. ORIGINAL leaves the mix as
+ * it was; the other two do nothing in GBA-accurate mode. */
+enum {
+    PORT_AUDIO_PROFILE_ORIGINAL,
+    PORT_AUDIO_PROFILE_SPEAKER,    /* phone speaker: audible bass line, clearer, louder */
+    PORT_AUDIO_PROFILE_HEADPHONES, /* fuller lows and highs, less hard-panned */
+    PORT_AUDIO_PROFILE_COUNT,
+};
+void Port_Audio_SetProfile(int profile);
+int Port_Audio_GetProfile(void);
 void Port_Audio_SetWidth(float width);
 float Port_Audio_GetWidth(void);
 
@@ -49,5 +63,9 @@ void Port_Audio_SetMusicMuted(bool muted);
 bool Port_Audio_GetMusicMuted(void);
 void Port_Audio_SetSfxMuted(bool muted);
 bool Port_Audio_GetSfxMuted(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

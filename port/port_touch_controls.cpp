@@ -206,6 +206,7 @@ DpadGeom BuildDpadGeom(int w, int h) {
     Band band;
     if (SplitBand(&band)) {
         SplitStick(w, band, &g.cx, &g.cy, &g.half);
+        g.half *= 0.92f; /* its round well needs the difference */
         g.arm = g.half * 0.62f;
         return g;
     }
@@ -431,12 +432,25 @@ void TryAssignJoystick(int64_t fingerId, float x, float y) {
     sJoyFloating = true;
 }
 
-void TestDpadFinger(const DpadGeom& g, float x, float y) {
-    const float dx = x - g.cx;
-    const float dy = y - g.cy;
-    if (std::abs(dx) > g.half || std::abs(dy) > g.half) {
+/* The finger that landed on the pad keeps driving it until it lifts, however
+ * far it slides: like a real pad, the thumb never "falls off". */
+bool sPadActive = false;
+int64_t sPadFinger = 0;
+
+void TryAssignPad(int64_t fingerId, float x, float y) {
+    if (!sVisible || sPadActive || !IsDpadScheme() || sLastWindowW <= 0 || sLastWindowH <= 0) {
         return;
     }
+    const DpadGeom g = BuildDpadGeom(sLastWindowW, sLastWindowH);
+    if (HitCircle(g.cx, g.cy, g.half * 1.12f, x, y) && !HitAnyButtonZone(x, y, sLastWindowW, sLastWindowH)) {
+        sPadActive = true;
+        sPadFinger = fingerId;
+    }
+}
+
+void DrivePad(const DpadGeom& g, float x, float y) {
+    const float dx = x - g.cx;
+    const float dy = y - g.cy;
     const float dead = g.half * 0.18f;
     if (std::abs(dx) < dead && std::abs(dy) < dead) {
         return;
@@ -458,6 +472,7 @@ void TestDpadFinger(const DpadGeom& g, float x, float y) {
 }
 
 void ClearJoystick(void) {
+    sPadActive = false;
     sJoyActive = false;
     sJoyKnobDx = 0.f;
     sJoyKnobDy = 0.f;
@@ -546,8 +561,9 @@ void UpdateHeldState() {
         if (!dpad && sJoyActive && touch.id == sJoyFinger) {
             continue;
         }
-        if (dpad) {
-            TestDpadFinger(dpadG, touch.x, touch.y);
+        if (dpad && sPadActive && touch.id == sPadFinger) {
+            DrivePad(dpadG, touch.x, touch.y);
+            continue;
         }
         for (const TouchZone& z : buttons) {
             bool hit;
@@ -579,7 +595,7 @@ void UpsertTouch(int64_t id, float x, float y) {
 }
 
 void RemoveTouch(int64_t id) {
-    if (sJoyActive && id == sJoyFinger) {
+    if ((sJoyActive && id == sJoyFinger) || (sPadActive && id == sPadFinger)) {
         ClearJoystick();
     }
     sTouches.erase(
@@ -879,34 +895,42 @@ void ThemeStick(ImDrawList* dl, const JoyGeom& g, bool solid) {
     }
 }
 
+/* A handheld's one-piece cross pad: charcoal plastic in a round well. */
 void ThemeDpad(ImDrawList* dl, const DpadGeom& g, bool solid) {
-    const float h = g.half, t = g.arm * 0.5f, rnd = t * 0.35f;
-    const int a = solid ? 245 : 150;
-    auto arms = [&](float grow, ImU32 col) {
-        dl->AddRectFilled(ImVec2(g.cx - h - grow, g.cy - t - grow), ImVec2(g.cx + h + grow, g.cy + t + grow), col,
+    constexpr Rgb kPlastic{ 58, 60, 68 }, kEdge{ 22, 23, 28 }, kShine{ 122, 126, 138 }, kGroove{ 34, 35, 41 };
+    const float h = g.half, t = h * 0.33f, rnd = t * 0.28f;
+    const int a = solid ? 255 : 205;
+    const float dx = (sHeld[PORT_INPUT_RIGHT] ? 1.f : 0.f) - (sHeld[PORT_INPUT_LEFT] ? 1.f : 0.f);
+    const float dy = (sHeld[PORT_INPUT_DOWN] ? 1.f : 0.f) - (sHeld[PORT_INPUT_UP] ? 1.f : 0.f);
+    dl->AddCircleFilled(ImVec2(g.cx, g.cy), h * 1.16f, Col(kForestDark, solid ? 245 : 120), 0);
+    ThemeRing(dl, g.cx, g.cy, h * 1.16f, std::max(3.0f, h * 0.035f), 235);
+    auto cross = [&](float cx, float cy, float grow, ImU32 col) {
+        dl->AddRectFilled(ImVec2(cx - h * 0.98f - grow, cy - t - grow), ImVec2(cx + h * 0.98f + grow, cy + t + grow), col,
                           rnd + grow);
-        dl->AddRectFilled(ImVec2(g.cx - t - grow, g.cy - h - grow), ImVec2(g.cx + t + grow, g.cy + h + grow), col,
+        dl->AddRectFilled(ImVec2(cx - t - grow, cy - h * 0.98f - grow), ImVec2(cx + t + grow, cy + h * 0.98f + grow), col,
                           rnd + grow);
     };
-    const float w = std::max(4.0f, h * 0.05f);
-    arms(w + 2.0f, Col(kGoldDark, a));
-    arms(w, Col(kGold, a));
-    arms(0.f, Col(kForestDark, 255));
+    /* The cap rocks toward the pressed side, showing more skirt opposite. */
+    const float lift = h * 0.035f, cx = g.cx + dx * lift, cy = g.cy + dy * lift - lift * 0.8f;
+    cross(g.cx, g.cy + lift, lift * 0.6f, Col(kInk, a));
+    cross(g.cx, g.cy + lift * 0.4f, 0.f, Col(kEdge, a));
+    cross(cx, cy, 0.f, Col(kShine, a));
+    cross(cx, cy + std::max(1.5f, h * 0.012f), -std::max(1.5f, h * 0.012f), Col(kPlastic, a));
     static const PortInput kDirs[4] = { PORT_INPUT_RIGHT, PORT_INPUT_DOWN, PORT_INPUT_LEFT, PORT_INPUT_UP };
     for (int i = 0; i < 4; ++i) {
         const float ang = kPi * 0.5f * static_cast<float>(i), c = std::cos(ang), s = std::sin(ang);
         auto at = [&](float along, float side) {
-            return ImVec2(g.cx + along * c - side * s, g.cy + along * s + side * c);
+            return ImVec2(cx + (along * c - side * s) * h, cy + (along * s + side * c) * h);
         };
         const bool on = sHeld[kDirs[i]];
-        if (on) {
-            dl->AddCircleFilled(at(h - t, 0.f), t * 0.85f, Col(kEmerald, 230), 0);
+        dl->AddTriangleFilled(at(0.86f, 0.f), at(0.64f, 0.15f), at(0.64f, -0.15f), on ? Col(kGoldLit, 255) : Col(kGroove, a));
+        for (int k = 0; k < 2; ++k) { /* grip ridges */
+            const float d = 0.42f + 0.09f * static_cast<float>(k);
+            dl->AddLine(at(d, 0.17f), at(d, -0.17f), Col(kGroove, a), std::max(2.0f, h * 0.022f));
         }
-        dl->AddTriangleFilled(at(h - t * 0.40f, 0.f), at(h - t * 1.20f, t * 0.50f), at(h - t * 1.20f, -t * 0.50f),
-                              on ? Col(kGoldLit, 255) : Col(kGold, 220));
     }
-    ThemeGem(dl, g.cx, g.cy, t * 0.62f, kEmerald, false, 245);
-    ThemeRing(dl, g.cx, g.cy, t * 0.62f, std::max(2.5f, t * 0.10f), 255);
+    dl->AddCircleFilled(ImVec2(cx, cy), t * 0.62f, Col(kGroove, a), 0);
+    dl->AddCircleFilled(ImVec2(cx, cy + t * 0.05f), t * 0.54f, Col(kPlastic, a), 0);
 }
 
 void ThemeButton(ImDrawList* dl, const TouchZone& z, bool solid) {
@@ -1029,6 +1053,7 @@ extern "C" void Port_TouchControls_HandleEvent(const SDL_Event* event) {
         TryTriggerSettings(x, y);
         UpsertTouch(fid, x, y);
         TryAssignJoystick(fid, x, y);
+        TryAssignPad(fid, x, y);
         UpdateHeldState();
         StampHeldEdges();
     } else if (event->type == SDL_EVENT_FINGER_MOTION) {
@@ -1042,6 +1067,7 @@ extern "C" void Port_TouchControls_HandleEvent(const SDL_Event* event) {
         TryTriggerSettings(x, y);
         UpsertTouch(-1, x, y);
         TryAssignJoystick(-1, x, y);
+        TryAssignPad(-1, x, y);
         UpdateHeldState();
         StampHeldEdges();
     } else if (event->type == SDL_EVENT_MOUSE_MOTION && (event->motion.state & SDL_BUTTON_LMASK) != 0) {

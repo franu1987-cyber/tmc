@@ -180,6 +180,89 @@ static inline void Port_Audio_Limit(float* l, float* r) {
     *r = outR * sLimGain;
 }
 
+/* ---- Output profiles (between the widen and the limiter) -------------- */
+typedef struct {
+    float b0, b1, b2, a1, a2;
+    float x1[2], x2[2], y1[2], y2[2]; /* per channel */
+} Biquad;
+
+static int sProfile = PORT_AUDIO_PROFILE_ORIGINAL;
+static int sProfileActive = PORT_AUDIO_PROFILE_ORIGINAL; /* audio thread */
+static Biquad sEq[4];
+
+static inline float Biquad_Run(Biquad* q, int ch, float x) {
+    const float y = q->b0 * x + q->b1 * q->x1[ch] + q->b2 * q->x2[ch] - q->a1 * q->y1[ch] - q->a2 * q->y2[ch];
+    q->x2[ch] = q->x1[ch];
+    q->x1[ch] = x;
+    q->y2[ch] = q->y1[ch];
+    q->y1[ch] = y;
+    return y;
+}
+
+enum { EQ_LOWPASS, EQ_HIGHPASS, EQ_PEAK, EQ_LOWSHELF, EQ_HIGHSHELF };
+
+/* Robert Bristow-Johnson's cookbook filters; `q` is ignored by the shelves. */
+static Biquad Biquad_Make(int type, float hz, float q, float db) {
+    Biquad f = { 0 };
+    const float w = 6.2831853f * hz / PORT_AUDIO_SAMPLE_RATE, c = cosf(w), s = sinf(w);
+    const float A = powf(10.0f, db / 40.0f);
+    float b0 = 1, b1 = 0, b2 = 0, a0 = 1, a1 = 0, a2 = 0;
+    if (type == EQ_LOWSHELF || type == EQ_HIGHSHELF) {
+        const float k = 2.0f * sqrtf(A) * s * 0.70710678f, d = type == EQ_LOWSHELF ? 1.0f : -1.0f;
+        b0 = A * ((A + 1) - d * (A - 1) * c + k);
+        b1 = d * 2 * A * ((A - 1) - d * (A + 1) * c);
+        b2 = A * ((A + 1) - d * (A - 1) * c - k);
+        a0 = (A + 1) + d * (A - 1) * c + k;
+        a1 = -d * 2 * ((A - 1) + d * (A + 1) * c);
+        a2 = (A + 1) + d * (A - 1) * c - k;
+    } else {
+        const float al = s / (2.0f * q);
+        a1 = -2 * c;
+        if (type == EQ_PEAK) {
+            b0 = 1 + al * A, b1 = -2 * c, b2 = 1 - al * A;
+            a0 = 1 + al / A, a2 = 1 - al / A;
+        } else {
+            const float m = type == EQ_LOWPASS ? 1 - c : 1 + c;
+            b0 = b2 = m / 2;
+            b1 = type == EQ_LOWPASS ? m : -m;
+            a0 = 1 + al, a2 = 1 - al;
+        }
+    }
+    f.b0 = b0 / a0, f.b1 = b1 / a0, f.b2 = b2 / a0, f.a1 = a1 / a0, f.a2 = a2 / a0;
+    return f;
+}
+
+/* Audio thread: rebuilding the filters also clears their history. */
+static void Port_Audio_ApplyProfile(int profile) {
+    sProfileActive = profile;
+    if (profile == PORT_AUDIO_PROFILE_SPEAKER) {
+        sEq[0] = Biquad_Make(EQ_LOWPASS, 200.0f, 0.707f, 0);   /* what the speaker can't play */
+        sEq[1] = Biquad_Make(EQ_HIGHPASS, 170.0f, 0.707f, 0);  /* harmonics only, no rumble */
+        sEq[2] = Biquad_Make(EQ_HIGHPASS, 110.0f, 0.707f, 0);  /* headroom for the rest */
+        sEq[3] = Biquad_Make(EQ_PEAK, 3000.0f, 0.8f, 2.5f);    /* melody and effects forward */
+    } else if (profile == PORT_AUDIO_PROFILE_HEADPHONES) {
+        sEq[0] = Biquad_Make(EQ_LOWPASS, 700.0f, 0.707f, 0);   /* crossfeed: head shadow */
+        sEq[1] = Biquad_Make(EQ_LOWSHELF, 110.0f, 0, 3.0f);
+        sEq[2] = Biquad_Make(EQ_HIGHSHELF, 7500.0f, 0, 2.0f);
+    }
+}
+
+static inline void Port_Audio_Shape(float* l, float* r) {
+    if (sProfileActive == PORT_AUDIO_PROFILE_SPEAKER) {
+        /* A phone speaker has nothing under ~200 Hz, so the bass line vanishes.
+         * Rectifying it yields its overtones, from which the ear fills the
+         * missing note back in. */
+        const float low = Biquad_Run(&sEq[0], 0, (*l + *r) * 0.5f);
+        const float over = Biquad_Run(&sEq[1], 0, fabsf(low)) * 1.1f;
+        *l = Biquad_Run(&sEq[3], 0, Biquad_Run(&sEq[2], 0, *l) + over) * 1.45f;
+        *r = Biquad_Run(&sEq[3], 1, Biquad_Run(&sEq[2], 1, *r) + over) * 1.45f;
+    } else {
+        const float toR = Biquad_Run(&sEq[0], 0, *l) * 0.22f, toL = Biquad_Run(&sEq[0], 1, *r) * 0.22f;
+        *l = Biquad_Run(&sEq[2], 0, Biquad_Run(&sEq[1], 0, *l * 0.9f + toL));
+        *r = Biquad_Run(&sEq[2], 1, Biquad_Run(&sEq[1], 1, *r * 0.9f + toR));
+    }
+}
+
 static inline float Port_Audio_SoftClip(float x) {
     /* Smooth saturation: near-linear up to |25000|, rolling off gradually past
      * that and asymptoting at ±32767.
@@ -221,6 +304,11 @@ static void Port_Audio_PostProcess(const float* in, int16_t* out, int frames) {
         Port_Audio_ClearFilterState();
     }
 
+    const int profile = __atomic_load_n(&sProfile, __ATOMIC_RELAXED);
+    if (profile != sProfileActive) {
+        Port_Audio_ApplyProfile(profile);
+    }
+
     for (int i = 0; i < frames; ++i) {
         const float l = in[i * 2 + 0];
         const float r = in[i * 2 + 1];
@@ -240,10 +328,24 @@ static void Port_Audio_PostProcess(const float* in, int16_t* out, int frames) {
 
         /* 3. Limit, 4. soft-clip, then the single rounding to int16. */
         float ol = mid + side, or_ = mid - side;
+        if (profile != PORT_AUDIO_PROFILE_ORIGINAL) {
+            Port_Audio_Shape(&ol, &or_);
+        }
         Port_Audio_Limit(&ol, &or_);
         out[i * 2 + 0] = (int16_t)lrintf(Port_Audio_SoftClip(ol));
         out[i * 2 + 1] = (int16_t)lrintf(Port_Audio_SoftClip(or_));
     }
+}
+
+void Port_Audio_SetProfile(int profile) {
+    if (profile < 0 || profile >= PORT_AUDIO_PROFILE_COUNT) {
+        profile = PORT_AUDIO_PROFILE_ORIGINAL;
+    }
+    __atomic_store_n(&sProfile, profile, __ATOMIC_RELAXED);
+}
+
+int Port_Audio_GetProfile(void) {
+    return __atomic_load_n(&sProfile, __ATOMIC_RELAXED);
 }
 
 extern Main gMain;
@@ -422,6 +524,10 @@ bool Port_Audio_Init(void) {
         if (maxkhz > 0 && maxkhz < 1800000) {
             frames = 1920; /* ~40 ms — weak SoC needs the slack */
             fprintf(stderr, "[audio] weak CPU (%.2f GHz) -> larger audio buffer\n", maxkhz / 1e6);
+        } else if (maxkhz < 2600000) {
+            /* Mid-range phones also draw the panel and the HD picture: 10 ms
+             * more slack is not noticeable as delay, a crackle is. */
+            frames = 1440; /* 30 ms */
         }
     }
     if (frames > 0) {

@@ -62,6 +62,8 @@ extern int fileno(FILE*);
 #include "entity.h"
 #include "port_gba_mem.h"
 #include "port_runtime_config.h"
+#include "port_file_save.h"
+#include "sound.h"
 #include "region.h" /* REGION_IS_EU/JP — per-region savestate isolation (#21) */
 
 extern u8 gEwram[];
@@ -665,6 +667,50 @@ static void TryAutoSaveToFile(void) {
         fprintf(stderr, "[autosave] writing save file %u failed\n", gSaveHeader->saveFileId);
 }
 
+/* The panel's SAVE button. The tap lands on the UI thread and only raises a
+ * request; the game thread writes the file, under the same conditions as the
+ * pause menu's Save. The result stays up for a moment so the button can say. */
+static int sManualState = PORT_FILE_SAVE_IDLE; /* atomic: read by the panel */
+static u64 sManualSinceMs = 0;                 /* game thread only */
+
+void Port_QuickSave_RequestFileSave(void) {
+    int idle = PORT_FILE_SAVE_IDLE;
+    __atomic_compare_exchange_n(&sManualState, &idle, PORT_FILE_SAVE_REQUESTED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+int Port_QuickSave_FileSaveState(void) {
+    return __atomic_load_n(&sManualState, __ATOMIC_ACQUIRE);
+}
+
+static void SetManualState(int state) {
+    sManualSinceMs = SDL_GetTicks();
+    __atomic_store_n(&sManualState, state, __ATOMIC_RELEASE);
+}
+
+static void ManualSaveTick(void) {
+    const int state = Port_QuickSave_FileSaveState();
+    if (state == PORT_FILE_SAVE_IDLE)
+        return;
+    if (state == PORT_FILE_SAVE_REQUESTED) {
+        SetManualState(PORT_FILE_SAVE_WAITING);
+    } else if (state != PORT_FILE_SAVE_WAITING) {
+        if (SDL_GetTicks() - sManualSinceMs >= 2000)
+            SetManualState(PORT_FILE_SAVE_IDLE);
+        return;
+    }
+    if (Port_CanSaveToFile() && gSaveHeader->saveFileId < NUM_SAVE_SLOTS) {
+        const int ok = WriteSaveFile(gSaveHeader->saveFileId, &gSave) == 1;
+        SetManualState(ok ? PORT_FILE_SAVE_DONE : PORT_FILE_SAVE_FAILED);
+        if (ok) {
+            sFileSavePending = 0;
+            SoundReq(SFX_TEXTBOX_SELECT);
+        }
+    } else if (SDL_GetTicks() - sManualSinceMs >= 1000) {
+        /* A door or a line of text passes in a second; a cutscene does not. */
+        SetManualState(PORT_FILE_SAVE_NOT_NOW);
+    }
+}
+
 static void RequestAutoSaveToFile(void) {
     sFileSavePending = Port_Config_GetAutosaveToFile() && !Port_Config_GetConsoleParity();
 }
@@ -701,7 +747,10 @@ static void TakeAutoSnapshot(const char* reason) {
 }
 
 void Port_QuickSave_AutoTick(void) {
-    if (QuickSaveReplayTestTick() || !sAutoEnabled)
+    if (QuickSaveReplayTestTick())
+        return;
+    ManualSaveTick();
+    if (!sAutoEnabled)
         return;
     const u64 now = SDL_GetTicks();
 

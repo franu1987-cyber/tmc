@@ -16,6 +16,13 @@ const char* Port_AudioMute_Description(AudioMuteCategory c);
 }
 
 static void DrawRibbonAudioTab(void) {
+    {
+        static const char* const kProfiles[] = { "Original mix", "Phone speaker", "Headphones" };
+        int profile = Port_Config_GetAudioProfile();
+        if (ImGui::Combo("Sound tuned for", &profile, kProfiles, 3)) {
+            Port_Config_SetAudioProfile(profile);
+        }
+    }
     /* Master volume - a basic level control, active in both accurate and
      * enhanced modes (default 100% leaves the mix unchanged). */
     {

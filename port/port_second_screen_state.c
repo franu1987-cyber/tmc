@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(TMC_TOUCH_PREVIEW)
 
 #include <pthread.h>
 

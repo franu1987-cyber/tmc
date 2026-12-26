@@ -2,6 +2,7 @@ package dev.picori.tmc;
 
 import android.content.Context;
 import android.graphics.PixelFormat;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -26,7 +27,19 @@ import android.view.SurfaceView;
 class SecondScreenView extends SurfaceView {
     private static final long LONG_PRESS_MS = 350;
 
-    private long mDownTime;
+    private int mDownX;
+    private int mDownY;
+    private boolean mPressed;
+    private final Runnable mHold = new Runnable() {
+        @Override
+        public void run() {
+            if (mPressed) {
+                mPressed = false;
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                nativeTap(mDownX, mDownY, true);
+            }
+        }
+    };
 
     SecondScreenView(Context context) {
         super(context);
@@ -64,19 +77,34 @@ class SecondScreenView extends SurfaceView {
     // Surface pixels == view pixels here (the view fills the display and the
     // native side draws at surface size), so event coordinates need no
     // transform before hit-testing in C.
+    //
+    // The spot is where the finger landed, not where it lifted: a thumb rolls
+    // a good few pixels on the way up, enough to miss a small item cell. A
+    // hold acts as soon as it counts as one, and both answer with a tick.
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                mDownTime = event.getEventTime();
+                mDownX = (int) event.getX();
+                mDownY = (int) event.getY();
+                mPressed = true;
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                postDelayed(mHold, LONG_PRESS_MS);
                 return true;
             case MotionEvent.ACTION_UP:
-                boolean longPress = event.getEventTime() - mDownTime >= LONG_PRESS_MS;
-                nativeTap((int) event.getX(), (int) event.getY(), longPress);
-                performClick();
+                removeCallbacks(mHold);
+                if (mPressed) {
+                    mPressed = false;
+                    nativeTap(mDownX, mDownY, false);
+                    performClick();
+                }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(mHold);
+                mPressed = false;
                 return true;
             default:
-                return false;
+                return true;
         }
     }
 

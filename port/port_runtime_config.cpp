@@ -1,5 +1,6 @@
 #include "port_runtime_config.h"
 #include "port_touch_controls.h"
+#include "port_audio.h"
 
 #include <SDL3/SDL.h>
 #include <array>
@@ -241,6 +242,12 @@ bool sGamePauseMenu = true;
  * from the panel's SETTINGS tab. */
 bool sSecondScreenMapFog = false;
 bool sAutosaveToFile = false;
+#ifdef __ANDROID__
+constexpr int kDefaultAudioProfile = 1; /* PORT_AUDIO_PROFILE_SPEAKER */
+#else
+constexpr int kDefaultAudioProfile = 0;
+#endif
+int sAudioProfile = kDefaultAudioProfile;
 bool sVSyncCfg = true; /* matches Port_PPU's sVSyncEnabled default */
 /* GPU PPU rasterizer (docs/gpu-rasterizer-design.md): default on where the
  * SDL_GPU presentation path is active; the CPU rasterizer is the automatic
@@ -467,6 +474,7 @@ const IntCfg kIntCfg[] = {
     { "rando_accessibility", &sRandoAccessibility, 0 }, { "voxel_pitch", &sVoxelPitch, 50 },
     { "menu_nintendo_layout", &sMenuNintendoLayout, 0 },
     { "second_screen_backdrop", &sSecondScreenBackdrop, 0 },
+    { "audio_profile", &sAudioProfile, kDefaultAudioProfile },
 };
 const StrCfg kStrCfg[] = {
     { "upscale_method", &sUpscaleMethod, kDefaultUpscale },
@@ -939,6 +947,15 @@ extern "C" void Port_Config_Load(const char* path) {
                     c = static_cast<char>(c - 'A' + 'a');
             }
             sTouchScheme = (ts == "dpad") ? PORT_TOUCH_SCHEME_DPAD : PORT_TOUCH_SCHEME_JOYSTICK;
+#ifdef __ANDROID__
+            /* The pad became the default in layout 2. Configs from before it
+             * hold "joystick" because it was written for them, not chosen. */
+            if (JsonValue(j, "touch_layout", 1) < 2) {
+                sTouchScheme = PORT_TOUCH_SCHEME_DPAD;
+                sConfigJson["touch_scheme"] = "dpad";
+                sConfigJson["touch_layout"] = 2;
+            }
+#endif
         }
         sTouchScale = std::min(1.6f, std::max(0.6f, JsonValue(j, "touch_scale", 1.0f)));
         sTouchOpacity = std::min(1.5f, std::max(0.3f, JsonValue(j, "touch_opacity", 1.0f)));
@@ -2371,6 +2388,15 @@ extern "C" bool Port_Config_GetPauseOnMenuOpen(void) {
 extern "C" void Port_Config_SetPauseOnMenuOpen(bool on) {
     sPauseOnMenuOpen = on;
     sConfigJson["pause_on_menu_open"] = on;
+    SaveConfig();
+}
+extern "C" int Port_Config_GetAudioProfile(void) {
+    return sAudioProfile;
+}
+extern "C" void Port_Config_SetAudioProfile(int profile) {
+    Port_Audio_SetProfile(profile);
+    sAudioProfile = Port_Audio_GetProfile();
+    sConfigJson["audio_profile"] = sAudioProfile;
     SaveConfig();
 }
 extern "C" bool Port_Config_GetAutosaveToFile(void) {
