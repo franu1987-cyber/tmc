@@ -1,6 +1,13 @@
-Primera versión pública de Bosque Picori. Está en pruebas y puede tener fallos.
+Segunda versión de prueba de Bosque Picori. Puede tener fallos.
 
 **No incluye el juego.** Necesitas tu propia copia de Minish Cap en formato `.gba`.
+
+### Novedades de la 0.2
+- La imagen del juego es un 12,5 % más grande y el panel, más pequeño. Mientras juegas se recortan un poco los lados; en diálogos y menús se ve completa. Se apaga en **AJUSTES → PANTALLA GRANDE**.
+- La pantalla de arriba ya no muestra corazones, botones ni rupias, porque están en el panel. Vuelven con **AJUSTES → VIDAS ARRIBA**.
+- Con la ROM europea, el panel ya muestra bien los botones A, B y R.
+- El aviso de R (Hablar, Leer...) ya no se corta.
+- El filtro HD ya no deja pequeñas X en letras y dibujos.
 
 ### Qué trae
 - Doble pantalla en un solo teléfono: juego, panel táctil y controles

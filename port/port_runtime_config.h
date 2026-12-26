@@ -254,6 +254,8 @@ void Port_Config_SetSecondScreenSwap(bool on);
  * only — menus keep their UI. Default off. */
 bool Port_Config_GetHideTopHud(void);
 void Port_Config_SetHideTopHud(bool on);
+bool Port_Config_BigPictureActive(void);
+void Port_Config_SetBigPicture(bool on);
 
 /* Speedrun practice mode (port_practice.c). Overlay toggles + slow-mo factor
  * (0.05..1.0; 1.0 = normal speed). All persisted to config.json. */

@@ -71,7 +71,31 @@ static inline int sim(uint32_t a, uint32_t b) {
 
 /* 50/50 alpha blend of two ABGR8888 pixels. */
 static inline uint32_t blend2(uint32_t a, uint32_t b) {
-    return ((a >> 1) & 0x7F7F7F7Fu) + ((b >> 1) & 0x7F7F7F7Fu);
+    return (a & b) + (((a ^ b) >> 1) & 0x7F7F7F7Fu);
+}
+
+/* A corner whose 2x2 block is a checker (M equals the diagonal, the cardinals
+ * equal each other) can be cut from either side, and cutting both leaves a
+ * little X. The rarer colour around it is the line being drawn: only that one
+ * may grow, so cut M only when the cardinals' colour is the minority. */
+static int corner_cuts(const uint32_t* src, int srcW, int srcH, int pitch, int x, int y, int dx, int dy,
+                       uint32_t M, uint32_t N) {
+    const int cx = x + dx, cy = y + dy;
+    const int x0 = dx < 0 ? cx - 1 : x - 1, y0 = dy < 0 ? cy - 1 : y - 1;
+    int m = 0, n = 0;
+    if (cx < 0 || cy < 0 || cx >= srcW || cy >= srcH || !sim(src[(size_t)cy * (size_t)pitch + cx], M)) {
+        return 1;
+    }
+    for (int j = y0; j < y0 + 4; j++) {
+        for (int i = x0; i < x0 + 4; i++) {
+            if (i >= 0 && j >= 0 && i < srcW && j < srcH) {
+                const uint32_t p = src[(size_t)j * (size_t)pitch + i];
+                m += sim(p, M);
+                n += sim(p, N);
+            }
+        }
+    }
+    return n < m;
 }
 
 void Port_Upscale_xBRZ_2x_Pitch(const uint32_t* src, int srcW, int srcH,
@@ -105,16 +129,20 @@ void Port_Upscale_xBRZ_2x_Pitch(const uint32_t* src, int srcW, int srcH,
              *   - the orthogonal pair (in the same corner) does NOT form an
              *     equally strong edge (otherwise we're at an X-junction; both
              *     diagonals would compete and we'd over-smooth). */
-            if (sim(U, Lt) && !sim(U, M) && !sim(Lt, R) && !sim(U, Dn)) {
+            if (sim(U, Lt) && !sim(U, M) && !sim(Lt, R) && !sim(U, Dn) &&
+                corner_cuts(src, srcW, srcH, srcPitchPixels, x, y, -1, -1, M, U)) {
                 TL = blend2(U, Lt);
             }
-            if (sim(U, R)  && !sim(U, M) && !sim(R, Lt) && !sim(U, Dn)) {
+            if (sim(U, R)  && !sim(U, M) && !sim(R, Lt) && !sim(U, Dn) &&
+                corner_cuts(src, srcW, srcH, srcPitchPixels, x, y, 1, -1, M, U)) {
                 TR = blend2(U, R);
             }
-            if (sim(Dn, Lt) && !sim(Dn, M) && !sim(Lt, R) && !sim(Dn, U)) {
+            if (sim(Dn, Lt) && !sim(Dn, M) && !sim(Lt, R) && !sim(Dn, U) &&
+                corner_cuts(src, srcW, srcH, srcPitchPixels, x, y, -1, 1, M, Dn)) {
                 BL = blend2(Dn, Lt);
             }
-            if (sim(Dn, R)  && !sim(Dn, M) && !sim(R, Lt) && !sim(Dn, U)) {
+            if (sim(Dn, R)  && !sim(Dn, M) && !sim(R, Lt) && !sim(Dn, U) &&
+                corner_cuts(src, srcW, srcH, srcPitchPixels, x, y, 1, 1, M, Dn)) {
                 BR = blend2(Dn, R);
             }
 

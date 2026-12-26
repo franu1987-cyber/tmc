@@ -44,7 +44,9 @@ extern void* sub_080AD8F0(u32 sprite, u32 frame);
 extern Frame* gSpriteAnimations_322[];
 #define SPRITE_ANIM_322_COUNT 128
 
-#define ITEM_SPRITE 322u /* decimal, matches gSpriteAnimations_322's naming — NOT 0x322 */
+/* Decimal, matches gSpriteAnimations_322's naming — NOT 0x322. One lower in
+ * the European ROM, which lacks sprite 288 (port_sprite_region.h). */
+#define ITEM_SPRITE (REGION_IS_EU ? 321u : 322u)
 
 /* Piece offsets are relative to the game's OAM command position for a
  * slot; the body piece's fixed offset maps that position into the

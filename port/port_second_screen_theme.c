@@ -168,7 +168,8 @@ static const u8 kQuestObjGfxGroups[] = { 91u, 86u, 23u, 16u };
 #define SMALL_DIGIT_OBJ_BANK 4u
 
 /* Sprite indices. */
-#define SPRITE_HUD_BUTTONS 505u
+/* The European ROM lacks sprite 288, so everything after it sits one lower. */
+#define SPRITE_HUD_BUTTONS (REGION_IS_EU ? 504u : 505u)
 #define SPRITE_PAUSE_MISC (REGION_IS_EU ? 0x1FAu : 0x1FBu)
 #define BUTTON_VRAM_SLOT 0x100u /* gUIElementDefinitions[BUTTON_*].unk_4 */
 #define CURSOR_FRAME_0 4u
@@ -181,7 +182,7 @@ static const u8 kQuestObjGfxGroups[] = { 91u, 86u, 23u, 16u };
  * gHUD.buttonText[2] plus the language offset (the snapshot publishes that
  * sum, so frameId arrives final). Pieces index tiles relative to the frame's
  * firstTileIndex, exactly like sub_0801CB20's DMA. */
-#define SPRITE_UI_LABELS 322u
+#define SPRITE_UI_LABELS (REGION_IS_EU ? 321u : 322u)
 
 /* Pause-menu labelled button (the SLEEP / SAVE plates of the quest-status
  * screen, drawn by sub_080A57F4 as sprite SPRITE_PAUSE_MISC frames
@@ -2183,32 +2184,45 @@ int Port_SecondScreenTheme_DrawMenuButton(uint32_t* pixels, int32_t bufW, int32_
     return 1;
 }
 
-int Port_SecondScreenTheme_DrawRButton(uint32_t* pixels, int32_t bufW, int32_t bufH, int32_t stride,
-                                       int32_t x, int32_t y, int32_t scale) {
-    const SecondScreenThemeSprite* s = Port_SecondScreenTheme_Get(SST_BUTTON_R);
-    int32_t i, j, ex, ey;
-    if (s == NULL || pixels == NULL) {
+/* The HUD's contextual prompt: the R button with its label over it. The game
+ * draws both at one OAM position, so they compose here around one origin and
+ * the pair is cropped to its ink. */
+#define PROMPT_MAX_W 128
+#define PROMPT_MAX_H 64
+static uint32_t sPromptScratch[PROMPT_MAX_W * PROMPT_MAX_H];
+
+/* Stamps one sprite frame. `tiles` is the base its pieces index; every label
+ * and button piece carries its own absolute palette bank. Pieces go back to
+ * front, so the first (topmost OAM) wins overlaps. Returns 0 if undecodable. */
+static int PromptStamp(const u8* frameData, const u8* tiles, u32 availTiles) {
+    u32 i;
+    if (frameData == NULL || tiles == NULL || frameData[0] == 0 || frameData[0] > 12) {
         return 0;
     }
-    if (scale < 1) {
-        scale = 1;
-    }
-    for (j = 0; j < s->h; j++) {
-        for (i = 0; i < s->w; i++) {
-            uint32_t c = s->px[(size_t)j * (size_t)s->w + i];
-            if ((c >> 24) == 0) {
-                continue;
-            }
-            for (ey = 0; ey < scale; ey++) {
-                int32_t py = y + j * scale + ey;
-                if (py < 0 || py >= bufH) {
-                    continue;
-                }
-                for (ex = 0; ex < scale; ex++) {
-                    int32_t px = x + i * scale + ex;
-                    if (px >= 0 && px < bufW) {
-                        pixels[(size_t)py * (size_t)stride + px] = c;
-                    }
+    for (i = frameData[0]; i-- > 0;) {
+        const u8* p = frameData + 1 + i * 5;
+        u32 shape = (p[2] >> 6) & 3, size = (p[2] >> 4) & 3;
+        int hflip = (p[2] & 0x04) != 0, vflip = (p[2] & 0x08) != 0;
+        u32 tileIdx = (u32)p[3] + (((u32)p[4] & 3u) << 8);
+        const uint16_t* pal = ObjPalBank(((u32)p[4] >> 4) & 15u);
+        int32_t pw, ph, x, y;
+        if (shape == 3 || pal == NULL) {
+            return 0;
+        }
+        pw = kObjW[shape][size];
+        ph = kObjH[shape][size];
+        if (tileIdx + (u32)(pw * ph / 64) > availTiles) {
+            return 0;
+        }
+        for (y = 0; y < ph; y++) {
+            for (x = 0; x < pw; x++) {
+                const u8* tile = tiles + (tileIdx + (u32)((y / 8) * (pw / 8) + x / 8)) * 32u;
+                u8 packed = tile[(y & 7) * 4 + (x & 7) / 2];
+                u8 idx = (x & 1) ? (u8)(packed >> 4) : (u8)(packed & 0x0Fu);
+                int32_t dx = (hflip ? pw - 1 - x : x) + (int32_t)(int8_t)p[0] + PROMPT_MAX_W / 2;
+                int32_t dy = (vflip ? ph - 1 - y : y) + (int32_t)(int8_t)p[1] + PROMPT_MAX_H / 2;
+                if (idx != 0 && dx >= 0 && dy >= 0 && dx < PROMPT_MAX_W && dy < PROMPT_MAX_H) {
+                    sPromptScratch[dy * PROMPT_MAX_W + dx] = Rgb555ToRgba8888(pal[idx]);
                 }
             }
         }
@@ -2216,29 +2230,17 @@ int Port_SecondScreenTheme_DrawRButton(uint32_t* pixels, int32_t bufW, int32_t b
     return 1;
 }
 
-/* One decoded label, cropped to its ink: the sprite pieces are a fixed-size
- * box the words sit inside, so laying an R glyph and a label out side by
- * side wants the ink extent, not the box. */
-#define ACTION_LABEL_MAX_W 96
-#define ACTION_LABEL_MAX_H 48
-static uint32_t sActionScratch[ACTION_LABEL_MAX_W * ACTION_LABEL_MAX_H];
-
-int32_t Port_SecondScreenTheme_DrawActionLabel(uint32_t* pixels, int32_t bufW, int32_t bufH,
-                                               int32_t stride, int32_t x, int32_t y, int32_t scale,
-                                               uint8_t frameId) {
+int Port_SecondScreenTheme_DrawRPrompt(uint32_t* pixels, int32_t bufW, int32_t bufH, int32_t stride,
+                                       int32_t x, int32_t y, int32_t w, int32_t h, uint8_t frameId) {
     const SpritePtr* sprite;
     const SpriteFrame* frame;
-    const u8* slotTiles;
-    const u8* frameData;
-    u32 count, i;
-    int32_t minX = ACTION_LABEL_MAX_W, minY = ACTION_LABEL_MAX_H, maxX = -1, maxY = -1;
-    int32_t sx, sy, ex, ey;
+    const u8* buttonTiles = NULL;
+    u32 avail = 0, g;
+    int32_t minX = PROMPT_MAX_W, minY = PROMPT_MAX_H, maxX = -1, maxY = -1;
+    int32_t inkW, inkH, scale, sx, sy, ex, ey;
 
     if (frameId == 0 || pixels == NULL) {
         return 0;
-    }
-    if (scale < 1) {
-        scale = 1;
     }
     sprite = Port_GetSpritePtr(SPRITE_UI_LABELS);
     if (sprite == NULL || sprite->frames == NULL || sprite->ptr == NULL) {
@@ -2248,89 +2250,46 @@ int32_t Port_SecondScreenTheme_DrawActionLabel(uint32_t* pixels, int32_t bufW, i
     if (frame->numTiles == 0 || frame->firstTileIndex >= 0x4000) {
         return 0; /* the same emptiness/bounds guards sub_0801CB20 applies */
     }
-    slotTiles = (const u8*)sprite->ptr + (size_t)frame->firstTileIndex * 32u;
-    frameData = (const u8*)sub_080AD8F0(SPRITE_UI_LABELS, frameId);
-    if (frameData == NULL) {
-        return 0;
-    }
-    count = frameData[0];
-    if (count == 0 || count > 12) {
-        return 0;
+    for (g = 0; g < sizeof(kHudObjGfxGroups) && buttonTiles == NULL; g++) {
+        buttonTiles = Port_ResolveGfxGroupVram(kHudObjGfxGroups[g], OBJ_VRAM_BASE + BUTTON_VRAM_SLOT * 32u, &avail);
     }
 
-    memset(sActionScratch, 0, sizeof(sActionScratch));
-
-    /* Pieces drawn back to front so the first (topmost OAM) wins overlaps;
-     * tiles are slot-relative, exactly as sub_0801CB20's DMA leaves them,
-     * and every label piece carries its own absolute palette bank (the
-     * element's command bank is 0 — gHUD.elements[].unk_18 is never set for
-     * the text elements). Offsets are biased into the scratch so the OBJ
-     * box, which straddles the command position, lands inside it. */
-    for (i = count; i-- > 0;) {
-        const u8* p = frameData + 1 + i * 5;
-        u32 shape = (p[2] >> 6) & 3, size = (p[2] >> 4) & 3;
-        int hflip = (p[2] & 0x04) != 0, vflip = (p[2] & 0x08) != 0;
-        u32 tileIdx = (u32)p[3] + (((u32)p[4] & 3u) << 8);
-        const uint16_t* pal = ObjPalBank(((u32)p[4] >> 4) & 15u);
-        int32_t pw, ph, wTiles, hTiles, tx, ty2, yy, xx;
-        if (shape == 3 || pal == NULL) {
-            continue;
-        }
-        pw = kObjW[shape][size];
-        ph = kObjH[shape][size];
-        wTiles = pw / 8;
-        hTiles = ph / 8;
-        for (ty2 = 0; ty2 < hTiles; ty2++) {
-            for (tx = 0; tx < wTiles; tx++) {
-                const u8* tile = slotTiles + ((u32)(tileIdx + ty2 * wTiles + tx)) * 32u;
-                for (yy = 0; yy < 8; yy++) {
-                    for (xx = 0; xx < 8; xx++) {
-                        u8 packed = tile[yy * 4 + xx / 2];
-                        u8 idx = (xx & 1) ? (u8)(packed >> 4) : (u8)(packed & 0x0Fu);
-                        int32_t dx = tx * 8 + xx, dy = ty2 * 8 + yy;
-                        if (idx == 0) {
-                            continue;
-                        }
-                        if (hflip) dx = pw - 1 - dx;
-                        if (vflip) dy = ph - 1 - dy;
-                        dx += (int32_t)(int8_t)p[0] + ACTION_LABEL_MAX_W / 2;
-                        dy += (int32_t)(int8_t)p[1] + ACTION_LABEL_MAX_H / 2;
-                        if (dx < 0 || dy < 0 || dx >= ACTION_LABEL_MAX_W || dy >= ACTION_LABEL_MAX_H) {
-                            continue;
-                        }
-                        sActionScratch[dy * ACTION_LABEL_MAX_W + dx] = Rgb555ToRgba8888(pal[idx]);
-                        if (dx < minX) minX = dx;
-                        if (dx > maxX) maxX = dx;
-                        if (dy < minY) minY = dy;
-                        if (dy > maxY) maxY = dy;
-                    }
-                }
+    memset(sPromptScratch, 0, sizeof(sPromptScratch));
+    if (!PromptStamp((const u8*)sub_080AD8F0(SPRITE_HUD_BUTTONS, BUTTON_R_FRAME), buttonTiles, avail / 32u) ||
+        !PromptStamp((const u8*)sub_080AD8F0(SPRITE_UI_LABELS, frameId),
+                     (const u8*)sprite->ptr + (size_t)frame->firstTileIndex * 32u, frame->numTiles)) {
+        return 0;
+    }
+    for (sy = 0; sy < PROMPT_MAX_H; sy++) {
+        for (sx = 0; sx < PROMPT_MAX_W; sx++) {
+            if ((sPromptScratch[sy * PROMPT_MAX_W + sx] >> 24) != 0) {
+                if (sx < minX) minX = sx;
+                if (sx > maxX) maxX = sx;
+                if (sy < minY) minY = sy;
+                if (sy > maxY) maxY = sy;
             }
         }
     }
-    if (maxX < minX || maxY < minY) {
+    if (maxX < minX) {
         return 0;
     }
-
-    for (sy = minY; sy <= maxY; sy++) {
-        for (sx = minX; sx <= maxX; sx++) {
-            uint32_t c = sActionScratch[sy * ACTION_LABEL_MAX_W + sx];
-            if ((c >> 24) == 0) {
-                continue;
-            }
-            for (ey = 0; ey < scale; ey++) {
-                int32_t py = y + (sy - minY) * scale + ey;
-                if (py < 0 || py >= bufH) {
-                    continue;
-                }
-                for (ex = 0; ex < scale; ex++) {
-                    int32_t px = x + (sx - minX) * scale + ex;
-                    if (px >= 0 && px < bufW) {
-                        pixels[(size_t)py * (size_t)stride + px] = c;
-                    }
-                }
+    inkW = maxX - minX + 1;
+    inkH = maxY - minY + 1;
+    scale = w / inkW < h / inkH ? w / inkW : h / inkH;
+    if (scale < 1) {
+        scale = 1;
+    }
+    x += (w - inkW * scale) / 2;
+    y += (h - inkH * scale) / 2;
+    for (sy = 0; sy < inkH * scale; sy++) {
+        ey = y + sy;
+        for (sx = 0; ey >= 0 && ey < bufH && sx < inkW * scale; sx++) {
+            uint32_t c = sPromptScratch[(minY + sy / scale) * PROMPT_MAX_W + minX + sx / scale];
+            ex = x + sx;
+            if ((c >> 24) != 0 && ex >= 0 && ex < bufW) {
+                pixels[(size_t)ey * (size_t)stride + ex] = c;
             }
         }
     }
-    return (maxX - minX + 1) * scale;
+    return 1;
 }

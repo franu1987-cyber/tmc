@@ -217,6 +217,7 @@ bool sSecondScreenSwap = false;
 /* Hide the game's own HUD on the top screen while the second screen shows
  * vitals — the engine-side gate lives with DrawUIElements. Default off. */
 bool sHideTopHud = false;
+bool sBigPicture = true;
 /* Speedrun practice mode (port_practice.c). Overlays default off so normal
  * play stays uncluttered; slow-mo defaults to 1.0 (normal speed). */
 bool sPracticeShowTimer = false;
@@ -418,6 +419,7 @@ const BoolCfg kBoolCfg[] = {
     { "second_screen_floor_auto_return", &sSecondScreenFloorReturn, true },
     { "second_screen_swap", &sSecondScreenSwap, false },
     { "hide_top_hud", &sHideTopHud, false },
+    { "big_picture", &sBigPicture, true },
     { "practice_show_timer", &sPracticeShowTimer, false },
     { "practice_show_inputs", &sPracticeShowInputs, false },
     { "practice_show_history", &sPracticeShowHistory, false },
@@ -954,6 +956,12 @@ extern "C" void Port_Config_Load(const char* path) {
                 sTouchScheme = PORT_TOUCH_SCHEME_DPAD;
                 sConfigJson["touch_scheme"] = "dpad";
                 sConfigJson["touch_layout"] = 2;
+            }
+            /* Layout 3: the panel shows the vitals, so the top HUD goes. */
+            if (JsonValue(j, "touch_layout", 1) < 3) {
+                sHideTopHud = true;
+                sConfigJson["hide_top_hud"] = true;
+                sConfigJson["touch_layout"] = 3;
             }
 #endif
         }
@@ -2117,6 +2125,16 @@ extern "C" bool Port_Config_GetHideTopHud(void) {
 extern "C" void Port_Config_SetHideTopHud(bool on) {
     sHideTopHud = on;
     sConfigJson["hide_top_hud"] = on;
+    SaveConfig();
+}
+
+/* The enlarged picture crops the sides, where the HUD lives. */
+extern "C" bool Port_Config_BigPictureActive(void) {
+    return sBigPicture && sHideTopHud;
+}
+extern "C" void Port_Config_SetBigPicture(bool on) {
+    sBigPicture = on;
+    sConfigJson["big_picture"] = on;
     SaveConfig();
 }
 

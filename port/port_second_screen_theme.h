@@ -276,18 +276,11 @@ int Port_SecondScreenTheme_DrawMenuButton(uint32_t* pixels, int32_t bufW, int32_
                                           int32_t x, int32_t y, int32_t w, int32_t h, const char* label,
                                           int pressed);
 
-/* The HUD's R button glyph, at its native size scaled up. Returns 1 when
- * drawn, 0 while the art isn't decoded. */
-int Port_SecondScreenTheme_DrawRButton(uint32_t* pixels, int32_t bufW, int32_t bufH, int32_t stride,
-                                       int32_t x, int32_t y, int32_t scale);
-
-/* One of the HUD's contextual button-prompt labels (SPEAK / READ / LIFT /
- * ...), by the sprite frame id the snapshot carries in rActionFrame —
- * the game's own label art, not re-lettered text. Returns the drawn width
- * in pixels, or 0 when the frame isn't decodable / the id is 0. */
-int32_t Port_SecondScreenTheme_DrawActionLabel(uint32_t* pixels, int32_t bufW, int32_t bufH,
-                                               int32_t stride, int32_t x, int32_t y, int32_t scale,
-                                               uint8_t frameId);
+/* The HUD's contextual prompt (the R button with SPEAK / READ / LIFT / ... over
+ * it), by the sprite frame id the snapshot carries in rActionFrame. Drawn as
+ * large as fits, centered in the box. Returns 0 while the art isn't decodable. */
+int Port_SecondScreenTheme_DrawRPrompt(uint32_t* pixels, int32_t bufW, int32_t bufH, int32_t stride,
+                                       int32_t x, int32_t y, int32_t w, int32_t h, uint8_t frameId);
 
 #ifdef __cplusplus
 }

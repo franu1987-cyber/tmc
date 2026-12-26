@@ -3,14 +3,18 @@
  * of the game under the panel. */
 #include "port_handheld.h"
 
+#include <math.h>
 #include <pthread.h>
+#include <SDL3/SDL_timer.h>
 
 #include "port_debug_menu.h"
 #include "port_ppu.h"
+#include "port_runtime_config.h"
 #include "rando/rando_file_menu.h"
 
 extern bool Port_SoftSlots_ConfigIsOpen(void);
 extern bool Port_ImGui_QuitModalOpen(void);
+extern bool Port_PlayViewCrop(float* lean); /* port_linked_stubs.c */
 
 static pthread_mutex_t sLock = PTHREAD_MUTEX_INITIALIZER;
 static int sGameTop, sGameH, sControlsTop, sControlsH;
@@ -48,6 +52,50 @@ bool Port_Handheld_GetGameBand(int* top, int* height) {
 
 bool Port_Handheld_GetControlsBand(int* top, int* height) {
     return ReadBand(&sControlsTop, &sControlsH, top, height);
+}
+
+/* Render thread only. Growing waits a moment so back-to-back text boxes do not
+ * pump the picture; shrinking starts at once, the text needs the room. */
+#define GROW_WAIT_MS 500
+#define EASE_MS 220.0f
+#define HOLD_MS 60 /* room loads blank the layers for a frame or two */
+static float sGrow, sLean;
+
+void Port_Handheld_TickPicture(void) {
+    static Uint64 last, since, wanted;
+    const Uint64 now = SDL_GetTicks();
+    const float dt = last ? (float)(now - last) : 0.0f;
+    float lean = 0.0f;
+    last = now;
+    if (!Port_Handheld_IsSplit() || !Port_Config_BigPictureActive()) {
+        sGrow = 0.0f;
+        since = now;
+        return;
+    }
+    if (Port_PlayViewCrop(&lean)) {
+        wanted = now;
+        sLean = sGrow > 0.0f ? sLean + (lean - sLean) * fminf(1.0f, dt / 120.0f) : lean;
+        if (now - since >= GROW_WAIT_MS) {
+            sGrow = fminf(1.0f, sGrow + dt / EASE_MS);
+        }
+    } else if (now - wanted >= HOLD_MS) {
+        since = now;
+        sGrow = fmaxf(0.0f, sGrow - dt / EASE_MS);
+    }
+}
+
+void Port_Handheld_FitFrame(int* x, int* y, int* w, int* h) {
+    int top, height;
+    if (sGrow <= 0.0f || !Port_Handheld_GetGameBand(&top, &height) || *h <= 0 || height <= *h) {
+        return;
+    }
+    const float ease = sGrow * sGrow * (3.0f - 2.0f * sGrow);
+    const int newH = *h + (int)lroundf((float)(height - *h) * ease);
+    const int newW = (int)lroundf((float)*w * (float)newH / (float)*h);
+    *x -= (int)lroundf((float)(newW - *w) * 0.5f * (1.0f + sLean));
+    *y -= (newH - *h) / 2;
+    *w = newW;
+    *h = newH;
 }
 
 void Port_Handheld_NoteGameFrame(void) {

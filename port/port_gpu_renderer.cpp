@@ -867,6 +867,9 @@ extern "C" bool Port_GPU_PresentFrame(const uint32_t* fb, int fb_w, int fb_h, in
         }
         frameX = stageX + (stageW - frameW) / 2;
         frameY = stageY + (stageH - frameH) / 2;
+        if (mode == PORT_ASPECT_NATIVE_3_2) {
+            Port_Handheld_FitFrame(&frameX, &frameY, &frameW, &frameH);
+        }
     }
 
     SDL_GPUTextureSamplerBinding tsb = {};

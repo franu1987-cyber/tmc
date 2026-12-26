@@ -382,6 +382,9 @@ static void Port_PPU_ComputeViewportRects(int outW, int outH, int fbW, int fbH, 
     *frameY = *stageY + fy;
     *frameW = fw;
     *frameH = fh;
+    if (mode == PORT_ASPECT_NATIVE_3_2) {
+        Port_Handheld_FitFrame(frameX, frameY, frameW, frameH);
+    }
 }
 
 extern "C" const uint32_t* Port_PPU_GetOverlayFrame(float stage[4], float frame[4], int* width, int* pitchPixels) {
@@ -1036,6 +1039,7 @@ bind_virtuappu_memory: {
     virtuappu_mode1_bind_gba_memory(&memory);
 }
 
+    Port_Handheld_TickPicture();
     virtuappu_registers.frame_width = Port_PPU_VisibleFrameWidth();
     virtuappu_registers.frame_pitch = MODE1_GBA_WIDTH;
     virtuappu_registers.mode = 1;

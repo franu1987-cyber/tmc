@@ -45,6 +45,7 @@ public class TMCActivity extends SDLActivity {
     // cast) does not pull the panel off the phone.
     private boolean mSplit;
     private SecondScreenView mPanel;
+    private boolean mBigPicture;
     private final Runnable mPanelPoll = new Runnable() {
         @Override
         public void run() {
@@ -53,6 +54,9 @@ public class TMCActivity extends SDLActivity {
             int want = nativePanelWanted() ? View.VISIBLE : View.INVISIBLE;
             if (mPanel.getVisibility() != want) {
                 mPanel.setVisibility(want);
+            }
+            if (nativeBigPicture() != mBigPicture) {
+                layoutSplit(mLayout.getWidth(), mLayout.getHeight());
             }
             mPanel.postDelayed(this, PANEL_POLL_MS);
         }
@@ -148,6 +152,12 @@ public class TMCActivity extends SDLActivity {
         int game = Math.min(w * 2 / 3, h * 38 / 100);
         int rest = h - top - game;
         int controls = Math.min(Math.max(rest * 44 / 100, w * 55 / 100), rest / 2);
+        // The big picture is cropped to 4:3 during play; the panel pays for it.
+        mBigPicture = nativeBigPicture();
+        if (mBigPicture) {
+            game = Math.max(game, Math.min(w * 3 / 4, h * 38 / 100));
+            rest = h - top - game;
+        }
         RelativeLayout.LayoutParams params = new RelativeLayout.LayoutParams(w, rest - controls);
         params.topMargin = top + game;
         mPanel.setLayoutParams(params);
@@ -165,6 +175,7 @@ public class TMCActivity extends SDLActivity {
 
     private static native void nativeSetSplit(int gameTop, int gameH, int controlsTop, int controlsH);
     private static native boolean nativePanelWanted();
+    private static native boolean nativeBigPicture();
 
     // The flags are dropped by the system every time the window loses focus
     // (notification shade, power menu, the panel's own display churn), and

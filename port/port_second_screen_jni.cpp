@@ -9,6 +9,7 @@
 #include <jni.h>
 
 #include "port_handheld.h"
+#include "port_runtime_config.h"
 #include "port_second_screen.h"
 
 extern "C" JNIEXPORT void JNICALL Java_dev_picori_tmc_SecondScreenView_nativeSurfaceCreated(
@@ -48,4 +49,9 @@ extern "C" JNIEXPORT void JNICALL Java_dev_picori_tmc_TMCActivity_nativeSetSplit
 extern "C" JNIEXPORT jboolean JNICALL Java_dev_picori_tmc_TMCActivity_nativePanelWanted(JNIEnv* /*env*/,
                                                                                        jclass /*cls*/) {
     return Port_Handheld_PanelWanted() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_dev_picori_tmc_TMCActivity_nativeBigPicture(JNIEnv* /*env*/,
+                                                                                      jclass /*cls*/) {
+    return Port_Config_BigPictureActive() ? JNI_TRUE : JNI_FALSE;
 }

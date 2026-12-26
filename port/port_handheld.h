@@ -24,6 +24,13 @@ bool Port_Handheld_GetGameBand(int* top, int* height);
 /* Band the touch controls own. False (outputs untouched) when unsplit. */
 bool Port_Handheld_GetControlsBand(int* top, int* height);
 
+/* Enlarged picture. The band can be taller than a full-width 3:2 frame; during
+ * play the frame grows to fill it, cropping the sides and leaning towards Link.
+ * Anything that uses the whole canvas (text, menus, scenes) eases back out.
+ * Tick runs once per present; FitFrame adjusts a frame already fitted. */
+void Port_Handheld_TickPicture(void);
+void Port_Handheld_FitFrame(int* x, int* y, int* w, int* h);
+
 /* The panel sits above the SDL surface, so it has to step aside for anything
  * drawn full-window there: the ROM picker, extraction, the port menu. */
 void Port_Handheld_NoteGameFrame(void);

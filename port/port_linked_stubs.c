@@ -13,6 +13,7 @@
 #define gMapDataBottomSpecial gMapDataBottomSpecial_HIDDEN
 #include "fileselect.h"
 #undef gMapDataBottomSpecial
+#include "game.h"
 #include "hitbox.h"
 #include "kinstone.h"
 #include "main.h"
@@ -2960,4 +2961,29 @@ u32 CheckRectOnScreen(s32 x, s32 y, u32 halfW, u32 halfH) {
     if (dy >= halfH * 2 + 0xA0)
         return 0;
     return 1;
+}
+
+/* Whether a room layer is still on one of the screen's backgrounds, matched by
+ * tilemap base; full-screen scenes (storybook, menus) point them elsewhere. */
+static int MapLayerShown(const BgSettings* bg) {
+#define SAME_MAP(ctl) (((bg->control ^ (ctl)) & 0x1f00u) == 0)
+    return bg != NULL && (SAME_MAP(gScreen.bg1.control) || SAME_MAP(gScreen.bg2.control) ||
+                          SAME_MAP(gScreen.bg3.control));
+#undef SAME_MAP
+}
+
+/* One-screen phones enlarge the picture by cropping its sides (port_handheld.c):
+ * only in free play, with the room on screen and no text, menu or scene up.
+ * lean: -1..1, which side to favour so Link never leaves the crop. */
+bool Port_PlayViewCrop(float* lean) {
+    int x, y, w, h;
+    if (gMain.task != TASK_GAME || gMain.state != GAMETASK_MAIN || gMain.substate == GAMEMAIN_SUBTASK ||
+        gHUD.hideFlags != HUD_HIDE_NONE || (gMessage.state & MESSAGE_ACTIVE) ||
+        Message_GetWindowRect(&x, &y, &w, &h) ||
+        !(MapLayerShown(gMapBottom.bgSettings) || MapLayerShown(gMapTop.bgSettings))) {
+        return false;
+    }
+    const float off = (float)(gPlayerEntity.base.x.HALF.HI - gRoomControls.scroll_x - 120) / 80.0f;
+    *lean = off < -1.0f ? -1.0f : off > 1.0f ? 1.0f : off;
+    return true;
 }

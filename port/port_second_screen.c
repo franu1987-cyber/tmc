@@ -46,6 +46,7 @@
  */
 
 #include "port_second_screen.h"
+#include "port_handheld.h"
 #include "port_second_screen_dungeonmap.h"
 #include "port_second_screen_quest.h"
 #include "port_second_screen_render.h"
@@ -172,6 +173,7 @@ enum {
     SS_SET_SOUND,         /* audio_profile: cycles PORT_AUDIO_PROFILE_* */
     SS_SET_LANGUAGE,      /* preferred_language; menus only outside the European ROM */
     SS_SET_AUTOSAVE_FILE, /* autosave_to_file: autosave writes the save file too (issue #20) */
+    SS_SET_BIG_PICTURE,   /* big_picture: one-screen phones, crop in a little for size */
     SS_SET_COUNT
 };
 
@@ -608,7 +610,7 @@ static const char* PanelWord(const char* str) {
     static const char* const kSpanish[][2] = {
         { "QUEST", "MISION" }, { "MAP", "MAPA" }, { "ITEMS", "OBJETOS" }, { "SETTINGS", "AJUSTES" },
         { "ZOOM", "ZOOM" }, { "BACK", "VOLVER" }, { "PREV", "ANTERIOR" }, { "NEXT", "SIGUIENTE" },
-        { "TOP HUD", "VIDAS ARRIBA" }, { "WIDESCREEN", "PANTALLA ANCHA" },
+        { "BIG PICTURE", "PANTALLA GRANDE" }, { "TOP HUD", "VIDAS ARRIBA" }, { "WIDESCREEN", "PANTALLA ANCHA" },
         { "TOUCH CONTROLS", "CONTROL TACTIL" }, { "FOLLOW CAM", "MAPA SIGUE A LINK" },
         { "WINDCREST PINS", "MARCAS DE VIENTO" }, { "FLOOR AUTO RETURN", "VOLVER A MI PISO" },
         { "MASTER VOLUME", "VOLUMEN" }, { "AUTOSAVE", "AUTOGUARDADO" },
@@ -1850,6 +1852,7 @@ static const char* const kSettingLabels[SS_SET_COUNT] = {
     "COLOR CORRECTION",  "SHOW FPS",          "HOLD TO ADVANCE TEXT",
     "PANEL BACKDROP",    "SWAP SCREENS",     "MAP FOG",        "START MENU",
     "PORT MENU",         "HD GRAPHICS",      "SOUND",          "LANGUAGE",       "AUTOSAVE TO FILE",
+    "BIG PICTURE",
 };
 
 /* The widest value word any row can show. Every row's value chip is cut to
@@ -1901,8 +1904,12 @@ static int VisibleSettingRows(uint8_t* out) {
     out[n++] = SS_SET_LANGUAGE;
     out[n++] = SS_SET_HD_GRAPHICS;
     out[n++] = SS_SET_SOUND;
+    if (Port_Handheld_IsSplit()) {
+        out[n++] = SS_SET_BIG_PICTURE;
+    }
     for (int i = 0; i < SS_SET_COUNT; i++) {
-        if (i == SS_SET_LANGUAGE || i == SS_SET_HD_GRAPHICS || i == SS_SET_SOUND) {
+        if (i == SS_SET_LANGUAGE || i == SS_SET_HD_GRAPHICS || i == SS_SET_SOUND ||
+            i == SS_SET_BIG_PICTURE) {
             continue;
         }
         if (i == SS_SET_WIDESCREEN && PORT_VIEW_WIDTH <= 240) {
@@ -1937,6 +1944,7 @@ static int GetSettingState(int row, char* out, int outCap) {
             on = !Port_Config_GetHideTopHud();
             txt = on ? "SHOW" : "HIDE";
             break;
+        case SS_SET_BIG_PICTURE: on = Port_Config_BigPictureActive(); break;
         case SS_SET_WIDESCREEN: on = Port_Config_WidescreenEnabled(); break;
         case SS_SET_TOUCH_CONTROLS: on = Port_Config_GetTouchControls(); break;
         case SS_SET_FOLLOW: on = Port_Config_GetSecondScreenFollowCam(); break;
@@ -2226,61 +2234,35 @@ static const char* const kRActionWords[] = {
 
 /* The game's contextual R prompt, on the panel because the player may be
  * running with the top HUD hidden. Laid out in a band whose height never
- * changes, so nothing below it moves when the prompt comes and goes; the
- * band simply stays empty when there is no action. Authentic art first
- * (the HUD's R glyph + the game's own label frame), then the panel's own
- * button plate lettered R plus the word in the banner font. */
+ * changes, so nothing below it moves when the prompt comes and goes. Authentic
+ * art first, then the panel's own button plate lettered R plus the word, as
+ * large as the sidebar allows. */
 static void DrawRPrompt(const SSurf* s, const SecondScreenSnapshot* snap, float x, float y, float w,
                         float bandH, float u, int32_t ts) {
-    if (snap->rActionFrame == 0) {
+    if (snap->rActionFrame == 0 ||
+        Port_SecondScreenTheme_DrawRPrompt(s->px, s->w, s->h, s->stride, (int32_t)x, (int32_t)(y + 2 * u),
+                                           (int32_t)w, (int32_t)(bandH - 4 * u), snap->rActionFrame)) {
         return;
     }
-    int32_t ms = (int32_t)(2.6f * u);
-    if (ms < 1) ms = 1;
-    float gh = bandH - 8 * u; /* glyph height */
-    float gw = gh * 1.35f;    /* shoulder buttons are wider than tall */
-    float cy = y + bandH / 2;
-
     const char* word = NULL;
     if (snap->rActionId < (uint8_t)(sizeof(kRActionWords) / sizeof(kRActionWords[0]))) {
         word = kRActionWords[snap->rActionId];
     }
-
-    /* Glyph + label center in the sidebar as one unit. The block is laid
-     * out on the lettered width; the art path draws at the same origin
-     * (its frames are the same words at a comparable size), so the two
-     * paths land in the same place. */
-    /* Rounded, not floored. The R sprite is 16 px tall, so flooring threw
-     * away most of a whole pixel-step and the glyph came out a size smaller
-     * than the band was built for — next to the A/B rings it read as an
-     * afterthought. */
-    int32_t scale = (int32_t)(gh / 16.0f + 0.5f);
-    if (scale < 1) scale = 1;
-    float labelW = word != NULL ? (float)MenuTextWidth(word, ms) : 0.0f;
-    float gap = 8 * u;
-    float total = gw + (labelW > 0 ? gap + labelW : 0);
+    const float gh = bandH * 0.6f, gap = 6 * u, cy = y + bandH / 2;
+    int32_t ms = (int32_t)(2.6f * u);
+    if (ms < 1) ms = 1;
+    while (ms > 1 && word != NULL && gh + gap + MenuTextWidth(word, ms) > w) ms--;
+    const float total = gh + (word != NULL ? gap + MenuTextWidth(word, ms) : 0);
     float gx = x + (w - total) / 2;
     if (gx < x) gx = x;
-
-    if (!Port_SecondScreenTheme_DrawRButton(s->px, s->w, s->h, s->stride, (int32_t)gx,
-                                            (int32_t)(cy - gh / 2), scale)) {
-        int32_t bts = (int32_t)(gh / 26.0f);
-        if (bts < 1) bts = 1;
-        if (bts > ts) bts = ts;
-        DrawButtonPlateFallback(s, gx, cy - gh / 2, gx + gw, cy + gh / 2, 0, bts);
-        MenuTextCentered(s, "R", gx + gw / 2, cy, ms, SS_TEXT_NAVY);
-    }
-
-    float lx = gx + gw + gap;
-    if (Port_SecondScreenTheme_DrawActionLabel(s->px, s->w, s->h, s->stride, (int32_t)lx,
-                                               (int32_t)(cy - gh / 2), scale, snap->rActionFrame) == 0 &&
-        word != NULL) {
-        /* The one label on this panel lettered straight onto the backdrop
-         * with nothing behind it, so it is the one that has to follow the
-         * backdrop: the menu's dark ink vanishes on the near-black. (The
-         * decoded label art above is HUD sprites — outlined, so it reads on
-         * either.) */
-        MenuTextDraw(s, word, (int32_t)lx, (int32_t)(cy - 8 * ms), ms,
+    int32_t bts = (int32_t)(gh / 26.0f);
+    if (bts < 1) bts = 1;
+    if (bts > ts) bts = ts;
+    DrawButtonPlateFallback(s, gx, cy - gh / 2, gx + gh, cy + gh / 2, 0, bts);
+    MenuTextCentered(s, "R", gx + gh / 2, cy, ms, SS_TEXT_NAVY);
+    if (word != NULL) {
+        /* Straight on the backdrop, so the ink has to follow it. */
+        MenuTextDraw(s, word, (int32_t)(gx + gh + gap), (int32_t)(cy - 8 * ms), ms,
                      Port_SecondScreenTheme_BackdropIsDark() ? SS_TEXT_WHITE : SS_TEXT_INK);
     }
 }
@@ -2714,6 +2696,15 @@ void Port_SecondScreen_OnTap(int x, int y, int longPress) {
                      * reads it each frame. */
                     Port_Config_SetHideTopHud(!Port_Config_GetHideTopHud());
                     break;
+                case SS_SET_BIG_PICTURE: {
+                    /* The crop would cut the HUD's edges, so it needs it hidden. */
+                    bool on = !Port_Config_BigPictureActive();
+                    Port_Config_SetBigPicture(on);
+                    if (on) {
+                        Port_Config_SetHideTopHud(true);
+                    }
+                    break;
+                }
                 case SS_SET_TOUCH_CONTROLS:
                     /* The overlay reads the flag as it draws and as it
                      * handles each touch, so it clears on the next frame. */
