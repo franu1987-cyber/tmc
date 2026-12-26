@@ -2158,6 +2158,14 @@ void Port_ApplyLanguage(void) {
     if (!gSaveHeader)
         return;
 
+    /* The retail USA cartridge is English only, and its slots for the other
+     * languages lead to menu art that is not there: file names, labels and
+     * messages all vanish. A Spanish preference still applies to our menus. */
+    if (REGION_IS_USA && !sRomIsPatched) {
+        gSaveHeader->language = GAME_LANGUAGE;
+        return;
+    }
+
     int lang = Port_Config_PreferredLanguage();
     if (lang == sLastAppliedPref && lang >= 0)
         return; /* preference unchanged — leave the in-game choice alone */

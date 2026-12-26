@@ -37,6 +37,11 @@ static bool ReadBand(const int* srcTop, const int* srcH, int* top, int* height) 
     return true;
 }
 
+bool Port_Handheld_IsSplit(void) {
+    int top, height;
+    return ReadBand(&sGameTop, &sGameH, &top, &height);
+}
+
 bool Port_Handheld_GetGameBand(int* top, int* height) {
     return ReadBand(&sGameTop, &sGameH, top, height);
 }

@@ -96,7 +96,7 @@ static void DrawRibbonSavesTab(void) {
             if (s == 0)
                 tag = "Quick";
             else if (s < autoBase) {
-                std::snprintf(tagbuf, sizeof(tagbuf), "Slot %d", s);
+                std::snprintf(tagbuf, sizeof(tagbuf), Port_UiText("Slot %d"), s);
                 tag = tagbuf;
             } else {
                 std::snprintf(tagbuf, sizeof(tagbuf), "Auto %d", s - autoBase + 1);

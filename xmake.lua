@@ -942,6 +942,7 @@ target("tmc_pc")
     end
     add_files("port/port_roll_attack_macro.c") -- One-button roll attack (default: D)
     add_files("port/port_touch_controls.cpp")
+    add_files("port/port_ui_text.cpp")   -- the port's menus in Spanish
     add_files("port/port_handheld.c")    -- one-screen phones: game / panel / controls bands
     add_files("port/port_filter.c")      -- CRT/LCD post-process filters
     add_files("port/port_animation.c")   -- Animation system (ported from ASM)

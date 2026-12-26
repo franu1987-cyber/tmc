@@ -117,7 +117,7 @@ static void DrawRibbonProfilesTab(void) {
             Port_DebugMenu_ToastFromExternal("No free profile slots (1-99)");
         else if (Port_Save_SaveAsProfile(name)) {
             char msg[96];
-            std::snprintf(msg, sizeof(msg), "Saved current as %s", name);
+            std::snprintf(msg, sizeof(msg), Port_UiText("Saved current as %s"), name);
             Port_DebugMenu_ToastFromExternal(msg);
         } else {
             Port_DebugMenu_ToastFromExternal("Save failed");

@@ -166,7 +166,7 @@ enum {
     SS_SET_START_MENU,    /* game_pause_menu: Start opens the stock menu (issue #14) */
     SS_SET_PORT_MENU,     /* action row: opens the F8 port menu (issue #10) */
     SS_SET_HD_GRAPHICS,   /* upscale_method + hd_dialogue */
-    SS_SET_LANGUAGE,      /* preferred_language; European ROM only */
+    SS_SET_LANGUAGE,      /* preferred_language; menus only outside the European ROM */
     SS_SET_AUTOSAVE_FILE, /* autosave_to_file: autosave writes the save file too (issue #20) */
     SS_SET_COUNT
 };
@@ -597,7 +597,7 @@ static int32_t FallbackScale5x7(int32_t ms) {
  * other language keeps the English labels. Written without accents or N-tilde:
  * the banner font's slots for those are not verified in every ROM. */
 static int PanelIsSpanish(void) {
-    return REGION_IS_EU && gSaveHeader->language == RegionPreferredLanguageToSaveSlot(LANGUAGE_ES);
+    return Port_Config_UiSpanish();
 }
 
 static const char* PanelWord(const char* str) {
@@ -1862,6 +1862,9 @@ static const char* const kBackdropWords[SS_BACKDROP_COUNT] = {
 static const char* const kLanguageWords[SS_LANGUAGE_COUNT] = { "ENGLISH", "FRANCAIS", "DEUTSCH", "ESPANOL",
                                                                "ITALIANO" };
 static int PanelLanguage(void) {
+    if (!REGION_IS_EU) { /* the game itself has one language; this is the menus' */
+        return PanelIsSpanish() ? LANGUAGE_ES - LANGUAGE_EN : 0;
+    }
     int i = (int)gSaveHeader->language - EU_LANGUAGE_EN_SLOT;
     return i >= 0 && i < SS_LANGUAGE_COUNT ? i : 0;
 }
@@ -1882,9 +1885,7 @@ static int BackdropStyleCfg(void) {
 static int VisibleSettingRows(uint8_t* out) {
     int n = 0;
     /* The two a new player looks for lead the list. */
-    if (REGION_IS_EU) { /* the other ROMs carry a single language */
-        out[n++] = SS_SET_LANGUAGE;
-    }
+    out[n++] = SS_SET_LANGUAGE;
     out[n++] = SS_SET_HD_GRAPHICS;
     for (int i = 0; i < SS_SET_COUNT; i++) {
         if (i == SS_SET_LANGUAGE || i == SS_SET_HD_GRAPHICS) {
@@ -2736,7 +2737,11 @@ void Port_SecondScreen_OnTap(int x, int y, int longPress) {
                     /* The game thread applies a changed preference on its
                      * next frame (Port_ApplyLanguage). Preferences run
                      * LANGUAGE_EN..LANGUAGE_IT. */
-                    Port_Config_SetPreferredLanguage(LANGUAGE_EN + (PanelLanguage() + 1) % SS_LANGUAGE_COUNT);
+                    if (REGION_IS_EU) {
+                        Port_Config_SetPreferredLanguage(LANGUAGE_EN + (PanelLanguage() + 1) % SS_LANGUAGE_COUNT);
+                    } else {
+                        Port_Config_SetPreferredLanguage(PanelIsSpanish() ? LANGUAGE_EN : LANGUAGE_ES);
+                    }
                     break;
                 case SS_SET_AUTOSAVE_FILE:
                     /* Only the flag: the game thread reads it each time an

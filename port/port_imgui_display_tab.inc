@@ -114,7 +114,7 @@ static void DrawRibbonDisplayTab(void) {
         if (voxArea >= 0) {
             StepperRow("3D camera angle", "voxpitch",
                        [](char* b, size_t n) -> const char* {
-                           std::snprintf(b, n, "%d deg", Port_Config_GetVoxelPitch());
+                           std::snprintf(b, n, Port_UiText("%d deg"), Port_Config_GetVoxelPitch());
                            return b;
                        },
                        Port_Config_CycleVoxelPitch);
@@ -260,7 +260,7 @@ static void DrawRibbonDisplayTab(void) {
     const bool glslpSupported = gpuActive && Port_GPU_SupportsGlslpRuntime();
     if (!glslpSupported) {
         ImGui::Indent(150.0f);
-        ImGui::TextDisabled("Shader preset: %s", gpuActive ? "(SPIR-V backend required)" : "(GPU backend required)");
+        ImGui::TextDisabled("Shader preset: %s", Port_UiText(gpuActive ? "(SPIR-V backend required)" : "(GPU backend required)"));
         ImGui::Unindent(150.0f);
     } else {
         static std::vector<std::string> sPresetPaths;

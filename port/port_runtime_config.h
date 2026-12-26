@@ -65,6 +65,9 @@ bool Port_Config_PortSettingsMenuEnabled(void);
 bool Port_Config_GetSecondScreenMapFog(void);
 void Port_Config_SetSecondScreenMapFog(bool enabled);
 /* Autosave also writes the in-game save file, not just the save-state ring. */
+/* The port's own menus and the panel are shown in Spanish: chosen as the
+ * language, or the phone's when none is. Independent of what the ROM has. */
+bool Port_Config_UiSpanish(void);
 bool Port_Config_GetAutosaveToFile(void);
 void Port_Config_SetAutosaveToFile(bool enabled);
 

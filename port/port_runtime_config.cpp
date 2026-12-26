@@ -865,6 +865,11 @@ static int SystemLanguagePreference() {
 #endif
 }
 
+extern "C" bool Port_Config_UiSpanish(void) {
+    static const int system = SystemLanguagePreference();
+    return (sPreferredLanguage >= 0 ? sPreferredLanguage : system) == 4;
+}
+
 extern "C" void Port_Config_Load(const char* path) {
     nlohmann::json j = DefaultsJson();
     const std::filesystem::path p = path ? path : "config.json";

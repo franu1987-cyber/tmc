@@ -104,6 +104,8 @@ const char* Port_DebugQuery_FlagDesc(int bank, int index);
 #include <system_error>
 #include <vector>
 
+#include "port_imgui_ui.h" /* last: from here on ImGui:: is the translated front */
+
 /* The menu state machine lives in port_debug_menu.cpp. We don't include
  * its header (it doesn't expose the page-stack internals) — instead the
  * legacy file exposes a small accessor API just for us. */
@@ -193,7 +195,7 @@ extern "C" void Port_ImGui_Init(SDL_Window* window, SDL_Renderer* renderer) {
      * are crisp enough at native resolution for menu use, and big
      * enough to be readable on the Deck at hand-held distance. */
     io.FontGlobalScale = 1.4f;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(TMC_TOUCH_PREVIEW)
     /* Touch pass: a tablet is driven by fingers at arm's length, not a
      * pointer. Scale the whole style so every hit target clears ~48dp
      * (Android's minimum comfortable touch target), fatten scrollbars
@@ -363,7 +365,7 @@ extern "C" void Port_ImGui_HandleEvent(const SDL_Event* event) {
     if (!sImGuiInited)
         return;
     ImGui_ImplSDL3_ProcessEvent(event);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(TMC_TOUCH_PREVIEW)
     /* Touch drag-to-scroll: ImGui has no native flick/drag scrolling —
      * on desktop the wheel does it; on a tablet nothing does, and long
      * tabs (Warp's area list, Items) are unusable. Convert vertical
@@ -586,7 +588,7 @@ static bool DrawRegionLanguageControls(bool prelaunch) {
         for (int i = 0; i < 7; ++i) {
             bool isSupported = true;
             char label[128];
-            std::strcpy(label, langNames[i]);
+            std::snprintf(label, sizeof(label), "%s", Port_UiText(langNames[i]));
 
             if (!prelaunch && i > 0) {
                 const int langVal = i - 1; // 0=JP, 1=EN, 2=FR, 3=DE, 4=ES, 5=IT
@@ -597,8 +599,10 @@ static bool DrawRegionLanguageControls(bool prelaunch) {
                     slot = 0;
                 }
                 if (slot < 0 || slot >= 7 || gTranslations[slot] == nullptr) {
-                    isSupported = false;
-                    std::strcat(label, " (not supported by loaded ROM)");
+                    /* English and Spanish still apply to our own menus. */
+                    isSupported = langVal == 1 || langVal == 4;
+                    std::strcat(label, Port_UiText(isSupported ? " (menus only; not in this ROM)"
+                                                               : " (not supported by loaded ROM)"));
                 }
             }
 
@@ -749,17 +753,25 @@ static void DrawRibbon(void) {
     ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(ribbonW, 0), ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    /* An upright phone gets the whole window and scrolls inside it. */
+    const bool upright = PicoriUi::Upright();
+    if (upright) {
+        ImGui::SetNextWindowSize(io.DisplaySize, ImGuiCond_Always);
+    }
     if (ImGui::Begin("##ribbon", nullptr,
                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_AlwaysAutoResize |
+                         (upright ? 0 : ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_AlwaysAutoResize) |
                          ImGuiWindowFlags_NoCollapse)) {
         /* Close button anchored to the top-right of the ribbon. The
          * persistent corner trigger sits behind the ribbon when it's
          * open, so without this button users on mouse-only or who
          * forgot the F8/Select+Start hotkey have no way out. Render
          * it BEFORE the tab bar so it sits at the very top edge. */
-        const float closeW = 105.0f;
-        ImGui::SameLine(ImGui::GetWindowWidth() - closeW - 12.0f);
+        const float closeW = std::max(105.0f, PicoriUi::FrameW(Port_UiText("Close X")));
+        if (upright) {
+            ImGui::Dummy(ImVec2(0, ImGui::GetFrameHeight())); /* clear of a camera hole */
+        }
+        ImGui::SameLine(ImGui::GetWindowWidth() - closeW - (upright ? 48.0f : 12.0f));
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.20f, 0.20f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.75f, 0.30f, 0.30f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.85f, 0.35f, 0.35f, 1.0f));
@@ -768,7 +780,8 @@ static void DrawRibbon(void) {
         }
         ImGui::PopStyleColor(3);
 
-        if (ImGui::BeginTabBar("##ribbonTabs", ImGuiTabBarFlags_None)) {
+        if (ImGui::BeginTabBar("##ribbonTabs", upright ? ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_TabListPopupButton
+                                                                         : ImGuiTabBarFlags_None)) {
             if (ImGui::BeginTabItem("Items")) {
                 DrawRibbonItemsTab();
                 ImGui::EndTabItem();
@@ -1200,6 +1213,9 @@ static void DrawMenuTrigger(void) {
  * because ImGui::BeginPopupModal needs to be called every frame while
  * it's open. */
 static bool sQuitModalArmed = false;
+/* Drawn last frame. ImGui itself can only be asked between NewFrame and Render,
+ * and quit requests arrive from the event pump. */
+static bool sQuitModalShown = false;
 static bool sQuitModalConfirmed = false; /* set to true on "Save & Quit" or "Quit" — main loop polls and exits */
 extern "C" bool Port_ImGui_QuitConfirmed(void) {
     return sQuitModalConfirmed;
@@ -1212,7 +1228,7 @@ extern "C" void Port_ImGui_RequestQuitModal(void) {
      * exit. This catches the rare double-click on the X button. */
     if (sQuitModalConfirmed)
         return;
-    if (!Port_Config_GetConfirmQuit() || (sImGuiInited && ImGui::IsPopupOpen("Quit?"))) {
+    if (!Port_Config_GetConfirmQuit() || sQuitModalShown) {
         sQuitModalConfirmed = true;
         return;
     }
@@ -1227,7 +1243,13 @@ static void DrawQuitModal(void) {
     /* Centre the popup. */
     const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    sQuitModalShown = false;
+    if (PicoriUi::Upright()) {
+        const float w = ImGui::GetMainViewport()->Size.x * 0.9f;
+        ImGui::SetNextWindowSizeConstraints(ImVec2(w, 0.0f), ImVec2(w, FLT_MAX));
+    }
     if (ImGui::BeginPopupModal("Quit?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
+        sQuitModalShown = true;
         ImGui::TextUnformatted("Save before quitting?");
         ImGui::Separator();
         ImGui::TextWrapped("Save & Quit writes the current game state to "
@@ -1271,7 +1293,7 @@ static void DrawRandoFileMenuModal(void) {
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float padding = 12.0f;
-    const float sidebarW = 380.0f;
+    const float sidebarW = PicoriUi::Upright() ? vp->WorkSize.x - 2 * padding : 380.0f;
     const float sidebarH = vp->WorkSize.y - 2 * padding;
 
     ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x - sidebarW - padding, vp->Pos.y + padding), ImGuiCond_Always);
@@ -1642,7 +1664,7 @@ extern "C" bool Port_ImGui_Render(void) {
      * top of the game — the last piece of overlay on the game screen. Drop
      * it there and leave the desktop trigger alone, where the panel may not
      * be present to replace it. */
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(TMC_TOUCH_PREVIEW)
     if (!Port_SecondScreen_HasSurface() && Port_Config_GetTouchControls() && Port_Config_PortSettingsMenuEnabled()) {
         DrawMenuTrigger();
     }
@@ -1803,7 +1825,7 @@ extern "C" bool Port_ImGui_RenderExtractProgress(const char* phase, float fracti
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const ImVec2 center(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f);
     ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(440, 0), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(PicoriUi::Upright() ? vp->WorkSize.x * 0.9f : 440.0f, 0), ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(28, 24));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f);
     if (ImGui::Begin("##extract_progress", nullptr,
@@ -1824,7 +1846,7 @@ extern "C" bool Port_ImGui_RenderExtractProgress(const char* phase, float fracti
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.70f, 0.78f, 0.70f, 1.00f));
         ImGui::Text("loading %s   (phase %d/%d)", (phase && phase[0]) ? phase : "preparing", phase_index, phase_total);
         ImGui::PopStyleColor();
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(TMC_TOUCH_PREVIEW)
         ImGui::TextDisabled("One-time setup - this can take a minute on first launch.");
 #else
         ImGui::TextDisabled("One-time first-launch extraction. See terminal for detail.");
@@ -1871,7 +1893,8 @@ extern "C" bool Port_ImGui_RenderPrelaunch(bool rom_present, bool rom_failed, co
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const ImVec2 viewport_center(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f);
     ImGui::SetNextWindowPos(viewport_center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    const float cardW = std::min(620.0f, std::max(320.0f, vp->WorkSize.x - 16.0f));
+    const float cardW =
+        PicoriUi::Upright() ? vp->WorkSize.x - 32.0f : std::min(620.0f, std::max(320.0f, vp->WorkSize.x - 16.0f));
     const float maxH = std::max(240.0f, vp->WorkSize.y - 16.0f);
     const bool compact = vp->WorkSize.y < 540.0f || cardW < 500.0f;
     ImGui::SetNextWindowSize(ImVec2(cardW, 0.0f), ImGuiCond_Always);

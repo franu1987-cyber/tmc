@@ -118,7 +118,7 @@ static void DrawRibbonControlsTab(void) {
             ImGui::Unindent(20.0f);
         }
     }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(TMC_TOUCH_PREVIEW)
     if (ImGui::CollapsingHeader("Touch controls", ImGuiTreeNodeFlags_DefaultOpen)) {
         {
             int scheme = (Port_Config_TouchScheme() == PORT_TOUCH_SCHEME_DPAD) ? 1 : 0;
@@ -143,7 +143,7 @@ static void DrawRibbonControlsTab(void) {
                 Port_Config_SetTouchOpacity(v);
             }
         }
-        ImGui::TextDisabled("The R button glows green when it has an action (talk, read, lift...).");
+        ImGui::TextDisabled("The R button lights up amber when it has an action (talk, read, lift...).");
     }
     ImGui::Separator();
 #endif

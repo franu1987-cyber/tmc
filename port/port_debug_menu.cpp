@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "port_ui_text.h"
 #include "port_debug_menu.h"
 #include "port_debug_query.h"
 #include "port_debug_actions.h"
@@ -250,7 +251,7 @@ void DoWarp(unsigned char area, unsigned char room, unsigned short x = 0x80, uns
         return;
     }
     char buf[64];
-    std::snprintf(buf, sizeof(buf), "Warp -> area 0x%02X room 0x%02X", area, room);
+    std::snprintf(buf, sizeof(buf), Port_UiText("Warp -> area 0x%02X room 0x%02X"), area, room);
     Toast(buf);
     sOpen = false;
     sPageStack.clear();
@@ -342,7 +343,7 @@ MenuPage BuildDungeonItemsPage(void) {
     sel.labelFn = []() -> std::string {
         char buf[48];
         const int cur = Port_DebugQuery_CurrentDungeon();
-        std::snprintf(buf, sizeof(buf), "Dungeon: %d%s   (<- ->)", sClassicDungeonSel,
+        std::snprintf(buf, sizeof(buf), Port_UiText("Dungeon: %d%s   (<- ->)"), sClassicDungeonSel,
                       (sClassicDungeonSel == cur) ? " (current)" : "");
         return buf;
     };
@@ -381,7 +382,7 @@ MenuPage BuildDungeonItemsPage(void) {
     };
     keys.labelFn = []() -> std::string {
         char buf[40];
-        std::snprintf(buf, sizeof(buf), "Small keys: %d   (<- ->)", Port_DebugQuery_DungeonKeys(sClassicDungeonSel));
+        std::snprintf(buf, sizeof(buf), Port_UiText("Small keys: %d   (<- ->)"), Port_DebugQuery_DungeonKeys(sClassicDungeonSel));
         return buf;
     };
     keys.label = "Small keys";
@@ -485,12 +486,12 @@ MenuPage BuildBottlesPage(void) {
             char buf[56];
             const int idx = Port_DebugQuery_BottleContentIndex(Port_DebugQuery_BottleContent(b));
             const bool owned = Port_DebugQuery_BottleOwned(b) != 0;
-            std::snprintf(buf, sizeof(buf), "Bottle %d: %s%s   (<- ->)", b + 1, Port_DebugQuery_BottleContentName(idx),
+            std::snprintf(buf, sizeof(buf), Port_UiText("Bottle %d: %s%s   (<- ->)"), b + 1, Port_DebugQuery_BottleContentName(idx),
                           owned ? "" : " [grant]");
             return buf;
         };
         char lbl[16];
-        std::snprintf(lbl, sizeof(lbl), "Bottle %d", b + 1);
+        std::snprintf(lbl, sizeof(lbl), Port_UiText("Bottle %d"), b + 1);
         it.label = lbl;
         p.items.push_back(std::move(it));
     }
@@ -540,7 +541,7 @@ MenuPage BuildFlagsPage(void) {
     };
     ix.labelFn = []() -> std::string {
         char buf[48];
-        std::snprintf(buf, sizeof(buf), "Index: %d / %d   (<- ->)", sClassicFlagIndex,
+        std::snprintf(buf, sizeof(buf), Port_UiText("Index: %d / %d   (<- ->)"), sClassicFlagIndex,
                       Port_DebugQuery_FlagBankSize(sClassicFlagBank) - 1);
         return buf;
     };
@@ -651,7 +652,7 @@ MenuPage BuildAllAreasPage(void) {
         if (count <= 0) {
             continue;
         }
-        const char* name = Port_DebugQuery_AreaName(a);
+        const char* name = Port_UiText(Port_DebugQuery_AreaName(a));
         /* Match the ribbon UI: skip areas that aren't warpable
          * (unnamed slots + known-broken named areas). */
         if (!Port_DebugAction_AreaIsWarpable(a))
@@ -671,7 +672,7 @@ MenuPage BuildAllAreasPage(void) {
 MenuPage BuildAreaRoomsPage(unsigned char area) {
     MenuPage p;
     char title[48];
-    std::snprintf(title, sizeof(title), "WARP - area 0x%02X rooms", area);
+    std::snprintf(title, sizeof(title), Port_UiText("WARP - area 0x%02X rooms"), area);
     p.title = title;
     int count = Port_DebugQuery_AreaRoomCount(area);
     for (int r = 0; r < count; ++r) {
@@ -680,7 +681,7 @@ MenuPage BuildAreaRoomsPage(unsigned char area) {
             continue;
         }
         char buf[64];
-        std::snprintf(buf, sizeof(buf), "Room 0x%02X (%ux%u px)", r, w, h);
+        std::snprintf(buf, sizeof(buf), Port_UiText("Room 0x%02X (%ux%u px)"), r, w, h);
         unsigned char rr = static_cast<unsigned char>(r);
         unsigned short cx = static_cast<unsigned short>(w / 2);
         unsigned short cy = static_cast<unsigned short>(h / 2);
@@ -704,7 +705,7 @@ MenuPage BuildDisplaySettingsPage(void) {
     scale.cycleRight = []() { Port_PPU_CycleWindowScale(+1); };
     scale.labelFn = []() {
         char buf[32];
-        std::snprintf(buf, sizeof(buf), "Scale       %ux", (unsigned)Port_PPU_WindowScale());
+        std::snprintf(buf, sizeof(buf), Port_UiText("Scale       %ux"), (unsigned)Port_PPU_WindowScale());
         return std::string(buf);
     };
     p.items.push_back(std::move(scale));
@@ -715,7 +716,7 @@ MenuPage BuildDisplaySettingsPage(void) {
     filter.labelFn = []() {
         const char* name = Port_PPU_PresentationModeName();
         char buf[64];
-        std::snprintf(buf, sizeof(buf), "Upscale     %s", name ? name : "?");
+        std::snprintf(buf, sizeof(buf), Port_UiText("Upscale     %s"), name ? name : "?");
         return std::string(buf);
     };
     p.items.push_back(std::move(filter));
@@ -726,7 +727,7 @@ MenuPage BuildDisplaySettingsPage(void) {
     crtFilter.labelFn = []() {
         const char* name = Port_PPU_FilterName();
         char buf[80];
-        std::snprintf(buf, sizeof(buf), "CRT filter  %s", name ? name : "?");
+        std::snprintf(buf, sizeof(buf), Port_UiText("CRT filter  %s"), name ? name : "?");
         return std::string(buf);
     };
     p.items.push_back(std::move(crtFilter));
@@ -738,7 +739,7 @@ MenuPage BuildDisplaySettingsPage(void) {
         unsigned int v = Port_Config_TargetFps();
         char buf[32];
         if (v == 0) {
-            std::snprintf(buf, sizeof(buf), "FPS         uncapped");
+            std::snprintf(buf, sizeof(buf), Port_UiText("FPS         uncapped"));
         } else {
             std::snprintf(buf, sizeof(buf), "FPS         %u", v);
         }
@@ -752,7 +753,7 @@ MenuPage BuildDisplaySettingsPage(void) {
     fs.cycleRight = []() { Port_PPU_ToggleFullscreen(); };
     fs.labelFn = []() {
         char buf[32];
-        std::snprintf(buf, sizeof(buf), "Fullscreen  %s", Port_PPU_IsFullscreen() ? "on" : "off");
+        std::snprintf(buf, sizeof(buf), Port_UiText("Fullscreen  %s"), Port_PPU_IsFullscreen() ? "on" : "off");
         return std::string(buf);
     };
     p.items.push_back(std::move(fs));
@@ -783,9 +784,9 @@ MenuPage BuildDisplaySettingsPage(void) {
     widescreen.labelFn = []() {
         char buf[64];
 #if defined(MODE1_GBA_WIDTH) && (MODE1_GBA_WIDTH > 240)
-        std::snprintf(buf, sizeof(buf), "Widescreen  %s (WIP)", Port_Config_WidescreenEnabled() ? "on" : "off");
+        std::snprintf(buf, sizeof(buf), Port_UiText("Widescreen  %s (WIP)"), Port_Config_WidescreenEnabled() ? "on" : "off");
 #else
-        std::snprintf(buf, sizeof(buf), "Widescreen  unavailable");
+        std::snprintf(buf, sizeof(buf), Port_UiText("Widescreen  unavailable"));
 #endif
         return std::string(buf);
     };
@@ -823,7 +824,7 @@ static std::string FormatSlotLabel(int slot) {
         tag = "Quick";
     } else if (slot < Port_QuickSave_AutoSlotBase()) {
         static char tagbuf[8];
-        std::snprintf(tagbuf, sizeof(tagbuf), "Slot %d", slot);
+        std::snprintf(tagbuf, sizeof(tagbuf), Port_UiText("Slot %d"), slot);
         tag = tagbuf;
     } else {
         static char tagbuf[16];
@@ -831,7 +832,7 @@ static std::string FormatSlotLabel(int slot) {
         tag = tagbuf;
     }
     if (!Port_QuickSave_HasSlot(slot)) {
-        std::snprintf(buf, sizeof(buf), "%-7s (empty)", tag);
+        std::snprintf(buf, sizeof(buf), Port_UiText("%-7s (empty)"), tag);
         return std::string(buf);
     }
     unsigned long long t = Port_QuickSave_SlotTimestamp(slot);
@@ -883,7 +884,7 @@ MenuPage BuildSaveStatesPage(void) {
     autoToggle.action = flipAuto;
     autoToggle.labelFn = []() {
         char b[64];
-        std::snprintf(b, sizeof(b), "Auto-save   %s", Port_QuickSave_AutoEnabled() ? "on" : "off");
+        std::snprintf(b, sizeof(b), Port_UiText("Auto-save   %s"), Port_QuickSave_AutoEnabled() ? "on" : "off");
         return std::string(b);
     };
     p.items.push_back(std::move(autoToggle));
@@ -904,7 +905,7 @@ MenuPage BuildSaveStatesPage(void) {
     autoInterval.labelFn = []() {
         char b[64];
         unsigned int ms = Port_QuickSave_AutoIntervalMs();
-        std::snprintf(b, sizeof(b), "Interval    %us", ms / 1000u);
+        std::snprintf(b, sizeof(b), Port_UiText("Interval    %us"), ms / 1000u);
         return std::string(b);
     };
     p.items.push_back(std::move(autoInterval));
@@ -978,7 +979,7 @@ MenuPage BuildSaveProfilesPage(void) {
         }
         if (Port_Save_SaveAsProfile(name)) {
             char msg[96];
-            std::snprintf(msg, sizeof(msg), "Saved current as %s", name);
+            std::snprintf(msg, sizeof(msg), Port_UiText("Saved current as %s"), name);
             Toast(msg);
         } else {
             Toast("Save failed");
@@ -1004,7 +1005,7 @@ MenuPage BuildEntitiesPage(void) {
     hdr.label = "Refresh";
     hdr.labelFn = []() -> std::string {
         char b[48];
-        std::snprintf(b, sizeof(b), "Live: %d  (select to refresh)", Port_DebugQuery_EntitySnapshotCount());
+        std::snprintf(b, sizeof(b), Port_UiText("Live: %d  (select to refresh)"), Port_DebugQuery_EntitySnapshotCount());
         return std::string(b);
     };
     hdr.action = []() { RequestRebuild(); };
@@ -1048,7 +1049,7 @@ MenuPage BuildMemWatchPage(void) {
             std::snprintf(buf, sizeof(buf), "Addr 0x%08X = 0x%0*X (%s)   (<- ->)", sClassicMemAddr,
                           (1 << sClassicMemWidth) * 2, v, wn);
         } else {
-            std::snprintf(buf, sizeof(buf), "Addr 0x%08X = <unmapped> (%s)   (<- ->)", sClassicMemAddr, wn);
+            std::snprintf(buf, sizeof(buf), Port_UiText("Addr 0x%08X = <unmapped> (%s)   (<- ->)"), sClassicMemAddr, wn);
         }
         return buf;
     };
@@ -1060,7 +1061,7 @@ MenuPage BuildMemWatchPage(void) {
     st.cycleRight = []() { sClassicMemStepIdx = (sClassicMemStepIdx + 1) % 8; };
     st.labelFn = []() -> std::string {
         char buf[40];
-        std::snprintf(buf, sizeof(buf), "Step: 0x%X   (<- ->)", (unsigned)(1u << (4 * sClassicMemStepIdx)));
+        std::snprintf(buf, sizeof(buf), Port_UiText("Step: 0x%X   (<- ->)"), (unsigned)(1u << (4 * sClassicMemStepIdx)));
         return buf;
     };
     st.label = "Step";
@@ -1099,9 +1100,9 @@ MenuPage BuildMemWatchPage(void) {
             const char* wn = Port_DebugQuery_MemWidthName(w);
             char buf[80];
             if (ok) {
-                std::snprintf(buf, sizeof(buf), "0x%08X (%s) = 0x%0*X   [Enter removes]", a, wn, (1 << w) * 2, v);
+                std::snprintf(buf, sizeof(buf), Port_UiText("0x%08X (%s) = 0x%0*X   [Enter removes]"), a, wn, (1 << w) * 2, v);
             } else {
-                std::snprintf(buf, sizeof(buf), "0x%08X (%s) = <unmapped>   [Enter removes]", a, wn);
+                std::snprintf(buf, sizeof(buf), Port_UiText("0x%08X (%s) = <unmapped>   [Enter removes]"), a, wn);
             }
             return buf;
         };

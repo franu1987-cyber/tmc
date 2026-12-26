@@ -36,7 +36,7 @@ static void DrawRibbonItemToggles(void) {
 /* Stable per-frame label for dungeon id d, marking the current dungeon. */
 static const char* DungeonLabel(int d, int cur) {
     static char buf[40];
-    snprintf(buf, sizeof(buf), "Dungeon %d%s", d, (d == cur) ? "  (current)" : "");
+    snprintf(buf, sizeof(buf), Port_UiText("Dungeon %d%s"), d, (d == cur) ? "  (current)" : "");
     return buf;
 }
 
@@ -105,10 +105,10 @@ static void DrawTimedBuff(const char* label, const char* lname, const char* appl
                           int count, int* sel, int* frames, PortBuffApplyFn apply, PortBuffQueryFn query) {
     char tag[32];
     ImGui::SetNextItemWidth(200);
-    std::snprintf(tag, sizeof(tag), "%s type", label);
+    std::snprintf(tag, sizeof(tag), Port_UiText("%s type"), label);
     ImGui::Combo(tag, sel, names, count);
     ImGui::SetNextItemWidth(200);
-    std::snprintf(tag, sizeof(tag), "%s frames", label);
+    std::snprintf(tag, sizeof(tag), Port_UiText("%s frames"), label);
     ImGui::SliderInt(tag, frames, 0, 65535, "%d", ImGuiSliderFlags_Logarithmic);
     ImGui::SameLine();
     std::snprintf(tag, sizeof(tag), "Apply##%s", applyId);
@@ -178,7 +178,7 @@ static void DrawRibbonBottles(void) {
         const bool owned = Port_DebugQuery_BottleOwned(b) != 0;
         const int curIdx = Port_DebugQuery_BottleContentIndex(Port_DebugQuery_BottleContent(b));
         char label[16];
-        snprintf(label, sizeof(label), "Bottle %d", b + 1);
+        snprintf(label, sizeof(label), Port_UiText("Bottle %d"), b + 1);
         ImGui::SetNextItemWidth(200);
         if (ImGui::BeginCombo(label, Port_DebugQuery_BottleContentName(curIdx))) {
             for (int i = 0; i < nContents; ++i) {

@@ -5,6 +5,9 @@
  * @brief File select task
  */
 #include "fileselect.h"
+#ifdef PC_PORT
+#include "port_handheld.h"
+#endif
 
 #include "common.h"
 #include "figurineMenu.h"
@@ -1093,7 +1096,7 @@ static void HandleFileSelect(void) {
     sFileSelectDefaultHandlers[gChooseFileState.state]();
     sub_08050A64(gFileSelectState.unk6);
 #ifdef PC_PORT
-    if (Port_Config_PortSettingsMenuEnabled()) {
+    if (Port_Config_PortSettingsMenuEnabled() && !Port_Handheld_IsSplit()) {
         DrawFileSelectSettingsHint();
     }
 #endif
@@ -1208,7 +1211,9 @@ void sub_08050940(void) {
             break;
 #ifdef PC_PORT
         case L_BUTTON:
-            if (Port_Config_PortSettingsMenuEnabled()) {
+            /* Not on one-screen phones: L sits by the stick there and the
+             * same settings are one tap away on the menu button. */
+            if (Port_Config_PortSettingsMenuEnabled() && !Port_Handheld_IsSplit()) {
                 extern void Port_RandoFileMenu_ToggleSidebar(void);
                 Port_RandoFileMenu_ToggleSidebar();
                 SoundReq(SFX_TEXTBOX_SELECT);

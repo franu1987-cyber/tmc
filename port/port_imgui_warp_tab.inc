@@ -48,7 +48,7 @@ static void DrawRibbonWarpTab(void) {
             unsigned short ty = (unsigned short)(sTeleY < 0 ? 0 : sTeleY);
             if (Port_DebugAction_TeleportXY(tx, ty)) {
                 char msg[64];
-                std::snprintf(msg, sizeof(msg), "Teleport -> (%u, %u)", tx, ty);
+                std::snprintf(msg, sizeof(msg), Port_UiText("Teleport -> (%u, %u)"), tx, ty);
                 Port_DebugMenu_ToastFromExternal(msg);
             }
         }
@@ -158,7 +158,7 @@ static void DrawRibbonWarpTab(void) {
             if (roomCount <= 0)
                 continue;
 
-            const char* name = Port_DebugQuery_AreaName(a);
+            const char* name = Port_UiText(Port_DebugQuery_AreaName(a));
             /* Skip areas that aren't warpable: no friendly name (AREA_
              * NULL_*, numeric AREA_40-style slots) OR named-but-known-
              * broken (Simon's Sim, etc.). Same predicate the dispatch
@@ -166,7 +166,7 @@ static void DrawRibbonWarpTab(void) {
             if (!Port_DebugAction_AreaIsWarpable(a))
                 continue;
             char header[96];
-            std::snprintf(header, sizeof(header), "0x%02X  %s  (%d rooms)", area, name, roomCount);
+            std::snprintf(header, sizeof(header), Port_UiText("0x%02X  %s  (%d rooms)"), area, name, roomCount);
 
             if (!filter_lower.empty()) {
                 std::string hl(header);
@@ -198,7 +198,7 @@ static void DrawRibbonWarpTab(void) {
                     if (!Port_DebugQuery_RoomDimensions(a, (unsigned char)r, &w, &h))
                         continue;
                     char roomLabel[48];
-                    std::snprintf(roomLabel, sizeof(roomLabel), "Room 0x%02X", r);
+                    std::snprintf(roomLabel, sizeof(roomLabel), Port_UiText("Room 0x%02X"), r);
                     ImGui::PushID(r);
                     if (ImGui::Button(roomLabel, ImVec2(120, 0))) {
                         unsigned short cx = 0, cy = 0;
@@ -210,7 +210,7 @@ static void DrawRibbonWarpTab(void) {
                         }
                         if (Port_DebugAction_Warp(a, (unsigned char)r, cx, cy, layer)) {
                             char msg[96];
-                            std::snprintf(msg, sizeof(msg), "Warp -> 0x%02X room 0x%02X", area, r);
+                            std::snprintf(msg, sizeof(msg), Port_UiText("Warp -> 0x%02X room 0x%02X"), area, r);
                             Port_DebugMenu_ToastFromExternal(msg);
                         } else {
                             Port_DebugMenu_ToastFromExternal("Warp ignored: not in gameplay");

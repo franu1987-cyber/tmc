@@ -17,6 +17,8 @@ extern "C" {
 /* All zero turns the split off. */
 void Port_Handheld_SetSplit(int gameTop, int gameH, int controlsTop, int controlsH);
 
+bool Port_Handheld_IsSplit(void);
+
 /* Band the game picture must fit in. False (outputs untouched) when unsplit. */
 bool Port_Handheld_GetGameBand(int* top, int* height);
 /* Band the touch controls own. False (outputs untouched) when unsplit. */

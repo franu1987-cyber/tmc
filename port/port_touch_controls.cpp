@@ -1013,6 +1013,14 @@ extern "C" void Port_TouchControls_HandleEvent(const SDL_Event* event) {
         return;
     }
 
+    /* SDL also reports the first finger as a mouse. Counting both gave that
+     * finger a second, stick-free life: sliding the stick up onto L pressed L. */
+    if ((event->type == SDL_EVENT_MOUSE_MOTION && event->motion.which == SDL_TOUCH_MOUSEID) ||
+        ((event->type == SDL_EVENT_MOUSE_BUTTON_DOWN || event->type == SDL_EVENT_MOUSE_BUTTON_UP) &&
+         event->button.which == SDL_TOUCH_MOUSEID)) {
+        return;
+    }
+
     if (event->type == SDL_EVENT_FINGER_DOWN) {
         sVisible = true; /* a finger on the glass outranks a phantom gamepad */
         const int64_t fid = static_cast<int64_t>(event->tfinger.fingerID);

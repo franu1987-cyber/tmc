@@ -1334,7 +1334,7 @@ static void DrawRibbonRandomizerTab(void) {
         sRandoResultOk = (status == RANDO_OK);
         switch (status) {
             case RANDO_OK:
-                std::snprintf(sRandoResult, sizeof(sRandoResult), "Rolled seed %llu - verified beatable.%s",
+                std::snprintf(sRandoResult, sizeof(sRandoResult), Port_UiText("Rolled seed %llu - verified beatable.%s"),
                               (unsigned long long)chosen, rolled_race ? " Spoiler log hidden (race)." : "");
                 std::snprintf(sRandoSeedBuf, sizeof(sRandoSeedBuf), "%llu", (unsigned long long)chosen);
                 sRandoSpoilerHidden = rolled_race;
@@ -1344,16 +1344,16 @@ static void DrawRibbonRandomizerTab(void) {
                 break;
             case RANDO_UNBEATABLE:
                 std::snprintf(sRandoResult, sizeof(sRandoResult),
-                              "No beatable arrangement found for this seed/settings (32 attempts). "
-                              "No seed is active.");
+                              Port_UiText("No beatable arrangement found for this seed/settings (32 attempts). "
+                              "No seed is active."));
                 break;
             case RANDO_BAD_SETTINGS:
                 std::snprintf(sRandoResult, sizeof(sRandoResult),
-                              "Rejected: logic file unavailable or unsupported native settings.");
+                              Port_UiText("Rejected: logic file unavailable or unsupported native settings."));
                 break;
             default:
                 std::snprintf(sRandoResult, sizeof(sRandoResult),
-                              "Generation failed (internal error) - see stderr log.");
+                              Port_UiText("Generation failed (internal error) - see stderr log."));
                 break;
         }
     }

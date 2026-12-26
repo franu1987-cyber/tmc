@@ -47,6 +47,7 @@
 #include "region.h" /* RegionAssetSubdir() — per-region cache folder */
 
 #include "assets_extractor_api.hpp"
+#include "port_runtime_config.h"
 extern "C" const char* Port_GetLoadedRomPath(void);
 extern "C" bool Port_Rom_IsPatched(void);
 
@@ -332,7 +333,7 @@ void DrawCenteredTextBlock(SDL_Renderer* renderer, float fw, float fh, const std
 void DrawProgressScreen(SDL_Window* window, const ProgressSnapshot& snap) {
     PaintFrame(window, SDL_Color{ 12, 16, 22, 255 }, [&snap](SDL_Renderer* renderer, float fw, float fh, float scale) {
         /* Header line, drawn once and unaffected by the ticking phase. */
-        constexpr std::string_view kHeader = "EXTRACTING ASSETS";
+        const std::string_view kHeader = Port_Config_UiSpanish() ? "PREPARANDO EL JUEGO" : "EXTRACTING ASSETS";
         const float headerW = MeasureText(kHeader, scale);
         DrawText(renderer, kHeader, (fw - headerW) * 0.5f, fh * 0.30f, scale);
 
@@ -342,7 +343,7 @@ void DrawProgressScreen(SDL_Window* window, const ProgressSnapshot& snap) {
             std::lock_guard<std::mutex> lk(const_cast<std::mutex&>(snap.name_mu));
             phaseName = snap.phase_name.empty() ? std::string("preparing") : snap.phase_name;
         }
-        const std::string phaseLine = std::string("loading ") + phaseName;
+        const std::string phaseLine = std::string(Port_Config_UiSpanish() ? "cargando " : "loading ") + phaseName;
         const float phaseScale = std::max(1.5f, scale * 0.7f);
         const float phaseW = MeasureText(phaseLine, phaseScale);
         DrawText(renderer, phaseLine, (fw - phaseW) * 0.5f, fh * 0.46f, phaseScale, { 180, 200, 220, 255 });
