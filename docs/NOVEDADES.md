@@ -7,7 +7,7 @@ Segunda versión de prueba de Bosque Picori. Puede tener fallos.
 - La pantalla de arriba ya no muestra corazones, botones ni rupias, porque están en el panel. Vuelven con **AJUSTES → VIDAS ARRIBA**.
 - Con la ROM europea, el panel ya muestra bien los botones A, B y R.
 - El aviso de R (Hablar, Leer...) ya no se corta.
-- El filtro HD ya no deja pequeñas X en letras y dibujos.
+- El filtro HD deja muchas menos X pequeñas en letras y dibujos.
 
 ### Qué trae
 - Doble pantalla en un solo teléfono: juego, panel táctil y controles
