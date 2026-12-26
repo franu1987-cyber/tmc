@@ -73,13 +73,24 @@ android {
     // upgrade-stable across machines.
     def ksFile = System.getenv("TMC_KEYSTORE_FILE")
     def ksPass = System.getenv("TMC_KEYSTORE_PASSWORD")
+    def ksAlias = System.getenv("TMC_KEY_ALIAS") ?: "tmc"
+    def ksKeyPass = System.getenv("TMC_KEY_PASSWORD") ?: ksPass
+    // No secret configured: sign with the key kept in this repo, so each build
+    // installs over the last one and keeps the saves. It is public, hence no
+    // proof of who built an APK; only install ones from this repo's Actions.
+    if (ksFile == null || ksFile.isEmpty()) {
+        ksFile = "${rootDir}/bosque-picori.jks"
+        ksPass = "bosque-picori"
+        ksAlias = "bosque"
+        ksKeyPass = ksPass
+    }
     if (ksFile != null && !ksFile.isEmpty()) {
         signingConfigs {
             picoriRelease {
                 storeFile file(ksFile)
                 storePassword ksPass
-                keyAlias System.getenv("TMC_KEY_ALIAS") ?: "tmc"
-                keyPassword System.getenv("TMC_KEY_PASSWORD") ?: ksPass
+                keyAlias ksAlias
+                keyPassword ksKeyPass
             }
         }
     }
