@@ -34,17 +34,15 @@ La app reconoce la ROM por su contenido, así que el nombre del archivo no impor
 
 ## Cómo instalarlo
 
-1. Inicia sesión en GitHub. Hace falta para descargar.
-2. Abre [las compilaciones de Bosque Picori](https://github.com/franu1987-cyber/tmc/actions/workflows/ci.yaml?query=branch%3Abosque-picori+is%3Asuccess) y entra en la más reciente.
-3. En **Artifacts**, descarga el archivo `tmc-multi-android-...`.
-4. Extrae el ZIP e instala el `.apk`. Android puede avisar de que el desarrollador es desconocido.
-5. Abre la app, toca **Elegir ROM...** y selecciona tu archivo `.gba`. La primera vez tarda alrededor de un minuto.
+**[Descargar la última versión](https://github.com/franu1987-cyber/tmc/releases/latest)**. No hace falta tener cuenta en GitHub.
 
-Las descargas caducan con el tiempo. Si no queda ninguna, hay que volver a compilar.
+1. En **Assets**, descarga el archivo `Bosque-Picori-....apk`.
+2. Ábrelo para instalarlo. Android puede avisar de que el desarrollador es desconocido.
+3. Abre la app, toca **Elegir ROM...** y selecciona tu archivo `.gba`. La primera vez tarda alrededor de un minuto.
 
 **Al actualizar**, instala el APK nuevo encima del anterior para conservar la partida. Si desinstalas la app, la partida se borra.
 
-**Sobre la seguridad:** la clave que firma los APK está en este repositorio público. Permite actualizar sin perder la partida, pero no demuestra quién hizo un APK. Instala solo los que descargues de aquí.
+**Sobre la seguridad:** la clave que firma los APK está en este repositorio público. Permite actualizar sin perder la partida, pero no demuestra quién hizo un APK. Instala solo los que descargues de [Releases](https://github.com/franu1987-cyber/tmc/releases) en este repositorio.
 
 ## Problemas conocidos
 
@@ -58,6 +56,8 @@ Si encuentras un fallo, incluye el modelo de tu teléfono, la región de tu ROM 
 ## Compilarlo
 
 En tu copia del repositorio, abre **Actions → CI Build → Run workflow**, elige la rama `bosque-picori` y la plataforma `android`.
+
+Para publicar una versión, actualiza `docs/NOVEDADES.md` y sube una etiqueta como `bosque-0.2`. GitHub compila el APK y lo pone en Releases.
 
 Para compilar en tu computadora necesitas el SDK de Android, el NDK r26 y [xmake](https://xmake.io):
 
