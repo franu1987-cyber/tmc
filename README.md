@@ -12,7 +12,7 @@ Bosque Picori es un proyecto de aficionados, gratuito y de código abierto. Est�
 
 ## Qué tiene
 
-- **Doble pantalla en un solo teléfono.** El juego va arriba, el panel en medio y los controles abajo.
+- **Doble pantalla en un solo teléfono.** El juego va arriba, el panel en medio y los controles abajo. Los corazones, los objetos y las rupias se ven en el panel, y la pantalla de arriba queda limpia.
 - **Panel táctil.** Mapa, misión, objetos y ajustes. Toca un objeto para ponerlo en A o mantenlo pulsado para ponerlo en B.
 - **Botón GUARDAR.** Guarda tu partida sin abrir el menú de pausa.
 - **Cruceta fija de estilo portátil**, o joystick si lo prefieres.
