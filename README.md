@@ -57,7 +57,7 @@ Si encuentras un fallo, incluye el modelo de tu teléfono, la región de tu ROM 
 
 En tu copia del repositorio, abre **Actions → CI Build → Run workflow**, elige la rama `bosque-picori` y la plataforma `android`.
 
-Para publicar una versión, actualiza `docs/NOVEDADES.md` y sube una etiqueta como `bosque-0.2`. GitHub compila el APK y lo pone en Releases.
+Para publicar una versión, actualiza `docs/NOVEDADES.md`, abre **Actions → Publicar Bosque Picori → Run workflow**, elige la rama `bosque-picori` y escribe el número. GitHub compila el APK y lo pone en Releases.
 
 Para compilar en tu computadora necesitas el SDK de Android, el NDK r26 y [xmake](https://xmake.io):
 

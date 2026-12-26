@@ -1,21 +1,43 @@
 name: Publicar Bosque Picori
 
-# Al subir una etiqueta bosque-X.Y se compila el APK y se publica en Releases
-# con las notas de docs/NOVEDADES.md.
+# Botón para publicar: Actions > Publicar Bosque Picori > Run workflow.
+# Compila el APK de la rama bosque-picori y lo pone en Releases con las notas
+# de docs/NOVEDADES.md.
 on:
-  push:
-    tags:
-      - 'bosque-*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Número de versión (por ejemplo 0.1)"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisar rama y versión
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_REF_NAME" != "bosque-picori" ]; then
+            echo "::error::En 'Use workflow from' elige la rama bosque-picori."
+            exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+            echo "::error::Escribe solo números y puntos, por ejemplo 0.1"
+            exit 1
+          fi
+
   build:
+    needs: revisar
     uses: ./.github/workflows/_build.yaml
     with:
       publish_mode: release
-      version_label: ${{ github.ref_name }}
+      version_label: bosque-${{ inputs.version }}
       os_filter: android
 
   publicar:
@@ -32,13 +54,12 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          VERSION: ${{ inputs.version }}
         run: |
-          VERSION="${TAG#bosque-}"
           APK="Bosque-Picori-$VERSION.apk"
           SRC=$(find descargas -type f -name '*.apk')
           [ "$(printf '%s\n' "$SRC" | grep -c .)" -eq 1 ]
           cp "$SRC" "$APK"
           sha256sum "$APK"
-          gh release create "$TAG" "$APK" --verify-tag --latest \
+          gh release create "bosque-$VERSION" "$APK" --target "$GITHUB_SHA" --latest \
             --title "Bosque Picori $VERSION" --notes-file docs/NOVEDADES.md
