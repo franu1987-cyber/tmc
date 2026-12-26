@@ -823,7 +823,16 @@ jobs:
           for abi in arm64-v8a x86_64; do
             xmake f -y -p android -a "$abi" --ndk="$TMC_NDK" \
               --game_version=USA --widescreen_width=384
-            xmake build -y tmc_pc
+            # xmake's bin2c step can crash xmake itself (exit 139). What it has
+            # generated so far is kept, so carry on from there; a genuine
+            # compile error exits with another code and stops at once.
+            for attempt in 1 2 3 4 5 6; do
+              rc=0
+              xmake build -y tmc_pc || rc=$?
+              if [ "$rc" -ne 139 ] && [ "$rc" -ne 134 ]; then break; fi
+              echo "::warning::xmake crashed (exit $rc), attempt $attempt - resuming"
+            done
+            [ "$rc" -eq 0 ]
             test -f "build/android/$abi/libmain.so"
           done
 
